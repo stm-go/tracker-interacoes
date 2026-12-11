@@ -33,27 +33,54 @@ window.App = {
     _archFilters: { priority: ``, sector: ``, search: `` },
     _currentTab: `dashboard`,
     async init() { this._bindTabs(), this._bindFilters(), this._bindQuickAdd(), this._bindModal(), this._bindDrawer(), this._bindCollapsibles(), this._bindResetWeek(), lucide.createIcons(), this.render(), await this._refresh(), setInterval(() => void this._refresh(), 1e4); },
-    async _refresh() { if (this._reading || this._writing || this._drawerProjectId || document.hidden)
-    return; this._reading = !0; let e = this._writeRevision; try {
-    let r = await db.loadProjects();
-    e === this._writeRevision && !this._drawerProjectId && State.replace(r) && this.render(), this._loadFailed = !1;
-}
-catch (e) {
-    this._loadFailed || this._toast(e.message), this._loadFailed = !0;
-}
-finally {
-    this._reading = !1;
-} },
-    async _write(e) { if (this._writing)
-    return this._toast(`Aguarde a gravação em andamento e tente novamente.`), !1; this._writing = !0, this._writeRevision = (this._writeRevision || 0) + 1; try {
-    return await e(), !0;
-}
-catch (e) {
-    return this._toast(e.message), !1;
-}
-finally {
-    this._writing = !1;
-} },
+    _showLoadStatus(message, kind = 'error') {
+        const banner = document.getElementById('app-load-status');
+        if (!banner) return;
+        banner.hidden = !message;
+        banner.textContent = message || '';
+        banner.dataset.kind = kind;
+        banner.setAttribute('role', kind === 'error' ? 'alert' : 'status');
+    },
+    async _refresh() {
+        if (this._reading || this._writing || this._drawerProjectId || document.hidden) return;
+        this._reading = true;
+        const revision = this._writeRevision;
+        try {
+            const rows = await db.loadProjects();
+            if (revision !== this._writeRevision || this._drawerProjectId) return;
+            if (State.replace(rows)) this.render();
+            this._hasLoaded = true;
+            this._loadFailed = false;
+            this._showLoadStatus('');
+        } catch (error) {
+            if (revision !== this._writeRevision) return;
+            this._showLoadStatus(this._hasLoaded
+                ? 'Não foi possível atualizar os projetos. Exibindo os últimos dados confirmados.'
+                : 'Não foi possível carregar os projetos. Verifique a conexão. Os indicadores ainda não foram confirmados.');
+            this._loadFailed = true;
+        } finally {
+            this._reading = false;
+        }
+    },
+    async _write(action) {
+        if (this._writing) {
+            this._toast('Aguarde a gravação em andamento e tente novamente.', 'warning');
+            return false;
+        }
+        this._writing = true;
+        this._writeRevision = (this._writeRevision || 0) + 1;
+        this._toast('Salvando alterações...', 'info');
+        try {
+            await action();
+            this._toast('Alterações salvas.', 'success');
+            return true;
+        } catch (error) {
+            this._toast(error.message, error.status === 409 ? 'warning' : 'error');
+            return false;
+        } finally {
+            this._writing = false;
+        }
+    },
     render() { this._renderKPIs(), this._renderAlerts(), this._renderTables(), this._renderCharts(), this._renderDashboardImpediments(), lucide.createIcons(); },
     _renderKPIs() { let e = State.activeProjects, t = State.archivedProjects, r = 0, i = 0; e.forEach(e => { e.weekdayLogs.forEach(e => { e.done && r++, e.confirmed && i++; }); }); let a = r > 0 ? Math.round(i / r * 100) : 0; document.getElementById(`kpi-active-projects`).textContent = e.length, document.getElementById(`kpi-archived-projects`).textContent = t.length, document.getElementById(`kpi-interactions`).textContent = r, document.getElementById(`kpi-replies`).textContent = i, document.getElementById(`kpi-rate`).textContent = a + `%`; },
     _renderAlerts() { let e = new Date; e.setHours(0, 0, 0, 0); let t = [], r = []; State.activeProjects.forEach(n => { let i = parseDate(n.end); i && i < e && n.status !== `Concluído` && t.push(n), n.weekdayLogs.some(e => e.done) || r.push(n); }), this._setAlertDOM(`alert-overdue-count`, `alert-overdue-list`, t), this._setAlertDOM(`alert-noint-count`, `alert-noint-list`, r); let i = document.getElementById(`alert-overdue-count2`), o = document.getElementById(`alert-noint-count2`); i && (i.textContent = t.length), o && (o.textContent = r.length); },
@@ -197,20 +224,20 @@ finally {
 } this.render(), this._drawerProjectId === e && this._fillDrawer(i); },
     async toggleConfirm(e, t) { let r = State.findById(e); if (!r)
     return; let i = structuredClone(r); if (!i.weekdayLogs[t].done) {
-    this._toast(`Marque a interação antes de confirmar a resposta!`);
+    this._toast(`Marque a interação antes de confirmar a resposta!`, `warning`);
     return;
 } if (i.weekdayLogs[t].confirmed = !i.weekdayLogs[t].confirmed, !await this._write(() => State.saveProject(i))) {
     this.render();
     return;
-} this.render(), this._drawerProjectId === e && this._fillDrawer(i), i.weekdayLogs[t].confirmed && this._toast(`Resposta confirmada para "${i.name}" na ${i.weekdayLogs[t].day}!`); },
+} this.render(), this._drawerProjectId === e && this._fillDrawer(i), i.weekdayLogs[t].confirmed && this._toast(`Resposta confirmada para "${i.name}" na ${i.weekdayLogs[t].day}!`, `success`); },
     async updateField(e, t, r) { let i = State.findById(e); if (!i)
     return; let a = structuredClone(i); if (t === `percent` ? (a.percent = parseInt(r), a.percent === 100 && (a.status = `Concluído`)) : a[t] = r, !await this._write(() => State.saveProject(a))) {
     this.render();
     return;
 } this.render(), this._drawerProjectId === e && this._fillDrawer(a); },
-    async deleteProject(e, r) { confirm(`Deseja realmente excluir este projeto?`) && await this._write(async () => { await db.deleteProject(e, State.versions.get(e)), State.remove(e); }) && (this.render(), this._toast(`Projeto excluído com sucesso.`)); },
+    async deleteProject(e, r) { confirm(`Deseja realmente excluir este projeto?`) && await this._write(async () => { await db.deleteProject(e, State.versions.get(e)), State.remove(e); }) && (this.render(), this._toast(`Projeto excluído com sucesso.`, `success`)); },
     async resetWeek() { if (!State.activeProjects.length || !confirm(`Isto arquivará a contagem da semana atual no histórico. Confirmar?`))
-    return; let e = State.activeProjects.map(e => { let t = structuredClone(e); return t.previousWeekInteractions = `${t.weekdayLogs.filter(e => e.done).length}/5`, t.weekdayLogs.forEach(e => { e.done = !1, e.confirmed = !1; }), { project: t, version: State.versions.get(t.id) }; }); await this._write(async () => { let r = new Map((await db.updateWeek(e)).map(e => [e.id, e.version])); e.forEach(({ project: e }) => State.put(e, r.get(e.id))); }) && (this.render(), this._toast(`Semana resetada e arquivada com sucesso!`)); },
+    return; let e = State.activeProjects.map(e => { let t = structuredClone(e); return t.previousWeekInteractions = `${t.weekdayLogs.filter(e => e.done).length}/5`, t.weekdayLogs.forEach(e => { e.done = !1, e.confirmed = !1; }), { project: t, version: State.versions.get(t.id) }; }); await this._write(async () => { let r = new Map((await db.updateWeek(e)).map(e => [e.id, e.version])); e.forEach(({ project: e }) => State.put(e, r.get(e.id))); }) && (this.render(), this._toast(`Semana resetada e arquivada com sucesso!`, `success`)); },
     exportPrint() { window.print(); },
     openDrawer(e) { let t = State.findById(e); t && (this._drawerProjectId = e, this._fillDrawer(t), document.getElementById(`project-drawer-overlay`).classList.add(`open`), document.getElementById(`project-drawer`).classList.add(`open`), document.getElementById(`project-drawer`).setAttribute(`aria-hidden`, `false`)); },
     _fillDrawer(e) { document.getElementById(`drawer-project-title`).textContent = e.name, document.getElementById(`drawer-start-date`).value = e.start || ``, document.getElementById(`drawer-end-date`).value = e.end || ``, document.getElementById(`drawer-responsible-name`).value = e.responsibleName || ``, document.getElementById(`drawer-responsible-role`).value = e.responsibleRole || ``, document.getElementById(`drawer-responsible-avatar`).textContent = e.responsibleInitials || `--`, document.getElementById(`drawer-current-stage`).value = e.stage || ``, document.getElementById(`drawer-impediments`).value = e.impediments || ``, document.getElementById(`drawer-status`).value = e.status || `Em Andamento`, document.getElementById(`drawer-sharepoint-link`).value = e.sharepointLink || ``; let t = document.getElementById(`drawer-impediments`); t.style.height = `auto`, t.scrollHeight > 50 && (t.style.height = t.scrollHeight + `px`); let n = e.percent || 0; document.getElementById(`drawer-completion-percent`).textContent = `${n}%`, document.getElementById(`drawer-progress-slider`).value = n, document.getElementById(`drawer-progress-value`).textContent = `${n}%`; let r = 2 * Math.PI * 55, i = document.getElementById(`drawer-donut-ring`); i.style.strokeDasharray = `${r} ${r}`, i.style.strokeDashoffset = r - n / 100 * r, i.style.stroke = getProjectColor(e); let a = e.weekdayLogs.filter(e => e.done).length; document.getElementById(`drawer-current-week-value`).textContent = `Realizadas: ${a} de 5`, document.getElementById(`drawer-previous-week-value`).textContent = `Realizadas: ${e.previousWeekInteractions || `0/5`}`; let o = document.getElementById(`drawer-weekday-list`); o.innerHTML = ``, e.weekdayLogs.forEach((t, n) => { let r = document.createElement(`li`); r.className = `weekday-item`, r.innerHTML = `<span class="day-label">${t.day}</span><span class="day-status${t.done ? ` interacted` : ``}">${t.done ? `Interação realizada` : `Sem interação`}</span>`, r.addEventListener(`click`, () => App.toggleCheck(e.id, n)), o.appendChild(r); }); let s = document.getElementById(`drawer-status-badges`), c = ``; e.status === `Concluído` ? c += `<span class="badge badge-success">Concluído</span>` : e.status === `Parado` ? c += `<span class="badge badge-danger">Parado</span>` : c += `<span class="badge badge-warning">Em Andamento</span>`, c += e.sector === `Externo` ? `<span class="badge badge-purple">Externo</span>` : `<span class="badge badge-gray">Interno</span>`, c += e.type === `Normal` ? `` : `<span class="badge badge-gray">${e.type}</span>`, s.innerHTML = c; },
@@ -220,30 +247,37 @@ finally {
     if (e.responsibleName = document.getElementById(`drawer-responsible-name`).value, e.responsibleRole = document.getElementById(`drawer-responsible-role`).value, e.responsibleInitials = initials(e.responsibleName), e.start = document.getElementById(`drawer-start-date`).value, e.end = document.getElementById(`drawer-end-date`).value, e.stage = document.getElementById(`drawer-current-stage`).value, e.impediments = document.getElementById(`drawer-impediments`).value, e.status = document.getElementById(`drawer-status`).value, e.sharepointLink = document.getElementById(`drawer-sharepoint-link`).value, e.percent = parseInt(document.getElementById(`drawer-progress-slider`).value) || 0, e.percent === 100 && (e.status = `Concluído`), JSON.stringify(e) !== JSON.stringify(t) && !await this._write(() => State.saveProject(e)))
         return;
 } this._drawerProjectId = null, document.getElementById(`project-drawer-overlay`).classList.remove(`open`), document.getElementById(`project-drawer`).classList.remove(`open`), document.getElementById(`project-drawer`).setAttribute(`aria-hidden`, `true`), this.render(); },
-    _bindDrawer() { document.getElementById(`btn-close-drawer`).addEventListener(`click`, () => this._closeDrawer()), document.getElementById(`project-drawer-overlay`).addEventListener(`click`, () => this._closeDrawer()), document.addEventListener(`keydown`, e => { e.key === `Escape` && this._closeDrawer(); }); let e = document.getElementById(`drawer-progress-slider`); e.addEventListener(`input`, () => { let t = parseInt(e.value); document.getElementById(`drawer-progress-value`).textContent = `${t}%`, document.getElementById(`drawer-completion-percent`).textContent = `${t}%`; let n = 2 * Math.PI * 55, r = document.getElementById(`drawer-donut-ring`); r.style.strokeDashoffset = n - t / 100 * n; }), document.getElementById(`drawer-impediments`).addEventListener(`input`, function () { this.style.height = `auto`, this.style.height = this.scrollHeight + `px`; }), document.getElementById(`btn-sharepoint`).addEventListener(`click`, () => { let e = document.getElementById(`drawer-sharepoint-link`).value.trim(); e ? window.open(e, `_blank`) : this._toast(`Nenhum link do SharePoint cadastrado para este projeto.`); }), document.getElementById(`btn-export-pdf`).addEventListener(`click`, () => { this._toast(`Exportar PDF: funcionalidade vinculada ao botão Imprimir.`), window.print(); }); },
+    _bindDrawer() { document.getElementById(`btn-close-drawer`).addEventListener(`click`, () => this._closeDrawer()), document.getElementById(`project-drawer-overlay`).addEventListener(`click`, () => this._closeDrawer()), document.addEventListener(`keydown`, e => { e.key === `Escape` && this._closeDrawer(); }); let e = document.getElementById(`drawer-progress-slider`); e.addEventListener(`input`, () => { let t = parseInt(e.value); document.getElementById(`drawer-progress-value`).textContent = `${t}%`, document.getElementById(`drawer-completion-percent`).textContent = `${t}%`; let n = 2 * Math.PI * 55, r = document.getElementById(`drawer-donut-ring`); r.style.strokeDashoffset = n - t / 100 * n; }), document.getElementById(`drawer-impediments`).addEventListener(`input`, function () { this.style.height = `auto`, this.style.height = this.scrollHeight + `px`; }), document.getElementById(`btn-sharepoint`).addEventListener(`click`, () => { let e = document.getElementById(`drawer-sharepoint-link`).value.trim(); e ? window.open(e, `_blank`) : this._toast(`Nenhum link do SharePoint cadastrado para este projeto.`, `warning`); }), document.getElementById(`btn-export-pdf`).addEventListener(`click`, () => { this._toast(`Exportar PDF: funcionalidade vinculada ao botão Imprimir.`), window.print(); }); },
     _bindModal() { let e = document.getElementById(`new-project-modal-overlay`), t = document.getElementById(`new-project-modal`), a = document.getElementById(`btn-close-modal`), o = document.getElementById(`btn-cancel-modal`), s = document.getElementById(`form-new-project`), c = document.getElementById(`form-project-sector`), l = t.querySelectorAll(`.btn-toggle`); function u() { s.reset(), document.getElementById(`form-initial-stage`).value = `Planejamento`, c.value = `Interno`, l.forEach(e => e.classList.toggle(`active`, e.dataset.sector === `Interno`)), e.classList.add(`open`), t.classList.add(`open`), t.setAttribute(`aria-hidden`, `false`); } function d() { e.classList.remove(`open`), t.classList.remove(`open`), t.setAttribute(`aria-hidden`, `true`); } l.forEach(e => e.addEventListener(`click`, () => { l.forEach(e => e.classList.remove(`active`)), e.classList.add(`active`), c.value = e.dataset.sector; })), a.addEventListener(`click`, d), o.addEventListener(`click`, d), e.addEventListener(`click`, d), [`btn-open-modal-active`, `btn-open-modal-archived`].forEach(e => { let t = document.getElementById(e); t && t.addEventListener(`click`, u); }), s.addEventListener(`submit`, async (e) => { e.preventDefault(); let t = document.getElementById(`form-project-name`).value.trim(), a = document.getElementById(`form-start-date`).value.trim(), o = document.getElementById(`form-end-date`).value.trim(), s = document.getElementById(`form-responsible-name`).value.trim(), l = document.getElementById(`form-responsible-role`).value.trim(); if (!t || !a || !o || !s || !l) {
-    this._toast(`Preencha todos os campos obrigatórios (*).`);
+    this._toast(`Preencha todos os campos obrigatórios (*).`, `warning`);
     return;
-} let u = document.getElementById(`form-priority`).value.replace(/[\u{1F300}-\u{1FFFF}]/gu, ``).trim(), f = { id: `p_` + crypto.randomUUID(), name: t, priority: u || `Média`, type: document.getElementById(`form-project-type`).value, sector: c.value, responsibleName: s, responsibleRole: l, responsibleInitials: initials(s), start: a, end: o, percent: 0, status: `Em Andamento`, stage: document.getElementById(`form-initial-stage`).value || `Planejamento`, impediments: ``, sharepointLink: document.getElementById(`form-sharepoint-link`).value.trim(), previousWeekInteractions: `0/5`, weekdayLogs: mkWeekLogs(), isArchived: !1 }; await this._write(() => State.saveProject(f)) && (d(), this.render(), this._toast(`Projeto "${t}" criado com sucesso!`)); }); },
+} let u = document.getElementById(`form-priority`).value.replace(/[\u{1F300}-\u{1FFFF}]/gu, ``).trim(), f = { id: `p_` + crypto.randomUUID(), name: t, priority: u || `Média`, type: document.getElementById(`form-project-type`).value, sector: c.value, responsibleName: s, responsibleRole: l, responsibleInitials: initials(s), start: a, end: o, percent: 0, status: `Em Andamento`, stage: document.getElementById(`form-initial-stage`).value || `Planejamento`, impediments: ``, sharepointLink: document.getElementById(`form-sharepoint-link`).value.trim(), previousWeekInteractions: `0/5`, weekdayLogs: mkWeekLogs(), isArchived: !1 }; await this._write(() => State.saveProject(f)) && (d(), this.render(), this._toast(`Projeto "${t}" criado com sucesso!`, `success`)); }); },
     _bindQuickAdd() { let e = (e, t) => { let i = document.getElementById(e), a = document.getElementById(t); if (!i || !a)
     return; let o = async () => { let e = i.value.trim(); if (!e) {
-    this._toast(`Digite um nome para o projeto!`);
+    this._toast(`Digite um nome para o projeto!`, `warning`);
     return;
-} let t = { id: `p_` + crypto.randomUUID(), name: e, priority: `Média`, type: `Normal`, sector: `Interno`, responsibleName: `Sem Responsável`, responsibleRole: `Indefinido`, responsibleInitials: `SR`, start: new Date().toLocaleDateString(`pt-BR`), end: `--`, percent: 0, status: `Em Andamento`, stage: `Planejamento`, impediments: ``, sharepointLink: ``, previousWeekInteractions: `0/5`, weekdayLogs: mkWeekLogs(), isArchived: !1 }; await this._write(() => State.saveProject(t)) && (i.value = ``, this.render(), this._toast(`Projeto "${e}" adicionado!`)); }; a.addEventListener(`click`, o), i.addEventListener(`keydown`, e => { e.key === `Enter` && o(); }); }; e(`input-quick-add-active`, `btn-quick-add-active`), e(`input-quick-add-archived`, `btn-quick-add-archived`); },
+} let t = { id: `p_` + crypto.randomUUID(), name: e, priority: `Média`, type: `Normal`, sector: `Interno`, responsibleName: `Sem Responsável`, responsibleRole: `Indefinido`, responsibleInitials: `SR`, start: new Date().toLocaleDateString(`pt-BR`), end: `--`, percent: 0, status: `Em Andamento`, stage: `Planejamento`, impediments: ``, sharepointLink: ``, previousWeekInteractions: `0/5`, weekdayLogs: mkWeekLogs(), isArchived: !1 }; await this._write(() => State.saveProject(t)) && (i.value = ``, this.render(), this._toast(`Projeto "${e}" adicionado!`, `success`)); }; a.addEventListener(`click`, o), i.addEventListener(`keydown`, e => { e.key === `Enter` && o(); }); }; e(`input-quick-add-active`, `btn-quick-add-active`), e(`input-quick-add-archived`, `btn-quick-add-archived`); },
     _bindFilters() { let e = (e, t, n) => { let r = document.getElementById(e); r && r.addEventListener(`change`, () => { n ? this._archFilters[t] = r.value : this._activeFilters[t] = r.value, this._renderTables(); }); }, t = (e, t, n) => { let r = document.getElementById(e); r && r.addEventListener(`input`, () => { n ? this._archFilters[t] = r.value : this._activeFilters[t] = r.value, this._renderTables(); }); }; e(`filter-priority-active`, `priority`, !1), e(`filter-type-active`, `type`, !1), e(`filter-status-active`, `status`, !1), e(`filter-sector-active`, `sector`, !1), t(`input-search-active`, `search`, !1), e(`filter-priority-archived`, `priority`, !0), e(`filter-sector-archived`, `sector`, !0), t(`input-search-archived`, `search`, !0); },
     _bindTabs() { let e = document.querySelectorAll(`.tab-btn`); e.forEach(t => { t.addEventListener(`click`, () => { let n = t.dataset.tab; e.forEach(e => e.classList.remove(`active`)), t.classList.add(`active`), document.querySelectorAll(`.tab-content`).forEach(e => { e.classList.remove(`active`); }); let r = document.getElementById(`tab-${n}`); r && r.classList.add(`active`), this._currentTab = n, this._renderCharts(); }); }); },
     _bindCollapsibles() { document.querySelectorAll(`.collapsible-header`).forEach(e => { e.addEventListener(`click`, () => { let t = e.getAttribute(`aria-expanded`) === `true`; e.setAttribute(`aria-expanded`, !t); }); }); },
     _bindResetWeek() { let e = document.getElementById(`btn-reset-week-active`); e && e.addEventListener(`click`, () => this.resetWeek()); },
-    _toast(e) {
-    let t = document.getElementById(`app-toast`);
-    t || (t = document.createElement(`div`), t.id = `app-toast`, t.style.cssText = `
-                position: fixed; bottom: 20px; right: 20px;
-                background: #1e293b; color: #fff; padding: 12px 20px;
-                border-radius: 8px; font-size: 0.875rem; font-weight: 500;
-                box-shadow: 0 10px 15px -3px rgba(0,0,0,0.1); z-index: 2000;
-                transition: opacity 0.3s ease; opacity: 0; pointer-events: none;
-            `, document.body.appendChild(t)), t.textContent = e, t.style.opacity = `1`, setTimeout(() => { t.style.opacity = `0`; }, 3e3);
-}
+    _toast(message, kind = 'info') {
+        let toast = document.getElementById('app-toast');
+        if (!toast) {
+            toast = document.createElement('div');
+            toast.id = 'app-toast';
+            document.body.appendChild(toast);
+        }
+        if (this._toastTimer !== undefined) clearTimeout(this._toastTimer);
+        toast.dataset.kind = kind;
+        toast.setAttribute('role', kind === 'error' ? 'alert' : 'status');
+        toast.textContent = message;
+        toast.style.opacity = '1';
+        this._toastTimer = setTimeout(() => {
+            toast.style.opacity = '0';
+            this._toastTimer = undefined;
+        }, kind === 'error' ? 10000 : kind === 'warning' ? 6000 : 3000);
+    }
 };
 
 document.addEventListener(`DOMContentLoaded`, () => { App.init(); });
