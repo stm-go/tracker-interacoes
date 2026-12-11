@@ -261,3 +261,50 @@ test('Lost acknowledgment after server commit is reported as unconfirmed, not fa
   assert.equal(b.state.findById('p1').weekdayLogs[0].done,true);
   assert.equal(b.state.versions.get('p1'),'8');
 });
+
+// M09: use the existing real-application harness to verify form and drawer behavior.
+async function fillNewProject(b, start, end) {
+  await b.nodes.get('btn-open-modal-active').fire('click');
+  for(const [id,value] of Object.entries({'form-project-name':'Teste de datas','form-start-date':start,'form-end-date':end,'form-responsible-name':'Pessoa','form-responsible-role':'Analista'})) b.nodes.get(id).value=value;
+}
+for(const [name,start,end] of [['inverted','20/12/2026','10/12/2026'],['impossible','31/02/2026','N/A'],['text','f','g'],['incomplete','11/12','N/A']])test(`M09 form rejects ${name} without a write or losing the draft`,async()=>{
+  const b=await browser();await fillNewProject(b,start,end);await b.nodes.get('form-new-project').fire('submit');
+  assert.equal(b.calls.includes('POST'),false);assert.equal(b.state.activeProjects.length,1);
+  assert.equal(b.nodes.get('new-project-modal').classList.contains('open'),true);
+  assert.equal(b.nodes.get('form-start-date').value,start);assert.equal(b.nodes.get('form-end-date').value,end);
+  assert.match(b.toast().textContent,/data.*(início|término)/i);assert.equal(b.toast().dataset.kind,'error');
+});
+for(const [name,start,end] of [['same day','11/12/2026','11/12/2026'],['N/A','11/12/2026','N/A'],['empty end','11/12/2026',''],['mixed formats','2026-12-31','01/01/2027']])test(`M09 form accepts ${name}`,async()=>{
+  const b=await browser();await fillNewProject(b,start,end);await b.nodes.get('form-new-project').fire('submit');
+  assert.equal(b.calls.filter(x=>x==='POST').length,1);const p=b.state.activeProjects.find(p=>p.name==='Teste de datas');assert.ok(p);assert.equal(p.start,start);assert.equal(p.end,end);
+  assert.equal(b.nodes.get('new-project-modal').classList.contains('open'),false);assert.equal(b.toast().dataset.kind,'success');
+});
+test('M09 drawer rejects inverted edit and preserves both values',async()=>{
+  const b=await browser();b.app.openDrawer('p1');b.nodes.get('drawer-start-date').value='20/12/2026';b.nodes.get('drawer-end-date').value='10/12/2026';await b.app._closeDrawer();
+  assert.equal(b.calls.includes('PUT'),false);assert.equal(b.app._drawerProjectId,'p1');assert.equal(b.state.findById('p1').end,'31/12/2026');assert.equal(b.nodes.get('drawer-end-date').value,'10/12/2026');assert.match(b.toast().textContent,/anterior/);
+});
+async function legacyBrowser(dates) {
+  const legacy={...project,...dates};const b=await browser(()=>response(200,[{project:legacy,version:'7'}]));b.rows.set('p1',{project:clone(legacy),version:'7'});return b;
+}
+test('M09 unchanged legacy f/g still allows unrelated drawer save and interaction',async()=>{
+  const b=await legacyBrowser({start:'f',end:'g'});b.app.openDrawer('p1');b.nodes.get('drawer-current-stage').value='Execução';await b.app._closeDrawer();await b.app.toggleCheck('p1',0);
+  const saved=b.state.findById('p1');assert.equal(saved.stage,'Execução');assert.equal(saved.start,'f');assert.equal(saved.end,'g');assert.equal(saved.weekdayLogs[0].done,true);assert.equal(b.app._drawerProjectId,null);
+});
+test('M09 invalid legacy pair can be corrected',async()=>{
+  const b=await legacyBrowser({start:'f',end:'g'});b.app.openDrawer('p1');b.nodes.get('drawer-start-date').value='11/12/2026';b.nodes.get('drawer-end-date').value='N/A';await b.app._closeDrawer();
+  assert.equal(b.state.findById('p1').start,'11/12/2026');assert.equal(b.state.findById('p1').end,'N/A');assert.equal(b.app._drawerProjectId,null);
+});
+test('M09 drawer preserves legacy null start and missing end during unrelated save',async()=>{
+  const b=await legacyBrowser({start:null,end:undefined});b.app.openDrawer('p1');b.nodes.get('drawer-current-stage').value='Execução';await b.app._closeDrawer();
+  const saved=b.state.findById('p1');assert.equal(saved.start,null);assert.equal(saved.end,undefined);assert.equal(saved.stage,'Execução');assert.equal(b.app._drawerProjectId,null);
+});
+test('M09 quick-add still creates a complete start and undefined end marker',async()=>{
+  const b=await browser();b.nodes.get('input-quick-add-active').value='Rápido';await b.nodes.get('btn-quick-add-active').fire('click');
+  const saved=b.state.activeProjects.find(p=>p.name==='Rápido');assert.ok(saved);assert.match(saved.start,/^\d{1,2}\/\d{1,2}\/\d{4}$/);assert.equal(saved.end,'--');
+});
+test('M09 ISO date drives overdue alerts consistently',async()=>{
+  const b=await legacyBrowser({start:'2000-01-01',end:'2000-02-01'});assert.equal(b.nodes.get('alert-overdue-count').textContent,1);
+});
+test('M09 impossible legacy date does not roll into a different month in alerts',async()=>{
+  const b=await legacyBrowser({start:'01/01/2000',end:'31/02/2000'});assert.equal(b.nodes.get('alert-overdue-count').textContent,0);
+});
