@@ -1,0 +1,10 @@
+.git
+node_modules
+.env
+.env.*
+secrets
+*.log
+*.dump
+*.backup
+coverage
+.superpowers

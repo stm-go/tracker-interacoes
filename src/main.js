@@ -1,953 +1,249 @@
+// Recovered from the running migrated frontend; top-level symbols restored.
+// Existing behavior is deliberately preserved for the subsequent bug audit.
 import { db } from './db.js';
-import { inject } from '@vercel/analytics';
-import { injectSpeedInsights } from '@vercel/speed-insights';
+import { State } from './state.js';
 
-/* ==========================================================================
-   1. ESTADO CENTRAL — fonte única de verdade
-   ========================================================================== */
-const State = {
-    activeProjects: [],
-    archivedProjects: [],
+function mkWeekLogs(e = [!1, !1, !1, !1, !1]) { return [`SEG`, `TER`, `QUA`, `QUI`, `SEX`].map((t, n) => ({ day: t, done: e[n] || !1, confirmed: !1 })); }
 
-    async load() {
-        const all = await db.loadProjects();
-        this.activeProjects = all.filter(p => !p.isArchived);
-        this.archivedProjects = all.filter(p => p.isArchived);
-        
-        // If DB is empty, let's load defaults just for preview
-        if (all.length === 0) {
-            this.activeProjects = defaultActiveProjects();
-            this.archivedProjects = defaultArchivedProjects();
-            // Salvar defaults no DB (assincronamente)
-            this.activeProjects.forEach(p => db.upsertProject(p));
-            this.archivedProjects.forEach(p => db.upsertProject(p));
-        }
-    },
+function initials(e) { let t = e.trim().split(` `).filter(Boolean); return t.length === 0 ? `XX` : t.length === 1 ? t[0].substring(0, 2).toUpperCase() : (t[0][0] + t[t.length - 1][0]).toUpperCase(); }
 
-    async saveProject(project) {
-        await db.upsertProject(project);
-    },
+function parseDate(e) { if (!e)
+    return null; let t = e.split(`/`); return t.length === 2 ? new Date(new Date().getFullYear(), parseInt(t[1]) - 1, parseInt(t[0])) : t.length === 3 ? new Date(parseInt(t[2]), parseInt(t[1]) - 1, parseInt(t[0])) : null; }
 
-    findById(id) {
-        return this.activeProjects.find(p => p.id === id)
-            || this.archivedProjects.find(p => p.id === id);
-    }
-};
+var Charts = {}, CHART_FONT = `'Inter', sans-serif`, THEME = { primary: `#1e5adb`, success: `#16a34a`, danger: `#ef4444`, gray: `#64748b`, warning: `#f97316`, grid: `#f1f5f9`, text: `#64748b` };
 
-/* ==========================================================================
-   2. DADOS PADRÃO
-   ========================================================================== */
-function mkWeekLogs(pattern = [false, false, false, false, false]) {
-    const days = ['SEG', 'TER', 'QUA', 'QUI', 'SEX'];
-    return days.map((d, i) => ({ day: d, done: pattern[i] || false, confirmed: false }));
+function tooltipDefaults() { return { backgroundColor: `#1e293b`, titleFont: { family: CHART_FONT, size: 12 }, bodyFont: { family: CHART_FONT, size: 12 }, padding: 10, cornerRadius: 6 }; }
+
+function barOpts(e = {}) { return { responsive: !0, maintainAspectRatio: !1, plugins: { legend: { display: !1 }, tooltip: tooltipDefaults() }, scales: { x: { grid: { color: THEME.grid, drawBorder: !1 }, ticks: { color: THEME.text, font: { family: CHART_FONT, size: 11 } }, ...e.x }, y: { grid: { color: THEME.grid, drawBorder: !1 }, ticks: { color: THEME.text, font: { family: CHART_FONT, size: 11 } }, ...e.y } } }; }
+
+function destroyChart(e) { Charts[e] && (Charts[e].destroy(), delete Charts[e]); }
+
+function getProjectColor(e) { if (e.status === `Parado` || e.status === `Inativo`)
+    return THEME.gray; let t = parseDate(e.start); if (!t)
+    return THEME.success; let n = (new Date - t) / (1e3 * 60 * 60 * 24); if (e.type === `Normal`) {
+    if (n > 60 && e.percent < 50)
+        return THEME.danger;
 }
+else if (n > 30 && e.percent < 50)
+    return THEME.danger; return THEME.success; }
 
-function defaultActiveProjects() {
-    return [
-        {
-            id: 'p1', name: 'Sistema de Monitoramento',
-            priority: 'Alta', type: 'Normal', sector: 'Interno',
-            responsibleName: 'Ana Silva', responsibleRole: 'Engenheira de Software', responsibleInitials: 'AS',
-            start: '01/05/2026', end: '15/05/2026',
-            percent: 75, status: 'Em Andamento', stage: 'Desenvolvimento',
-            impediments: 'Aguardando aprovação da infraestrutura',
-            sharepointLink: '', previousWeekInteractions: '3/5',
-            weekdayLogs: mkWeekLogs([true, false, true, true, false]),
-            isArchived: false
-        },
-        {
-            id: 'p2', name: 'Automação de Processos',
-            priority: 'Média', type: 'Rápido', sector: 'Interno',
-            responsibleName: 'Bruno Costa', responsibleRole: 'Analista QA', responsibleInitials: 'BC',
-            start: '28/04/2026', end: '20/05/2026',
-            percent: 45, status: 'Em Andamento', stage: 'Testes Integrados',
-            impediments: 'Bloqueios do projeto',
-            sharepointLink: '', previousWeekInteractions: '2/5',
-            weekdayLogs: mkWeekLogs([true, false, true, false, true]),
-            isArchived: false
-        }
-    ];
-}
-
-function defaultArchivedProjects() {
-    return [
-        {
-            id: 'pa1', name: 'Migração de Dados Legacy',
-            priority: 'Baixa', type: 'Normal', sector: 'Interno',
-            responsibleName: 'Fernanda Lima', responsibleRole: 'Analista de BD', responsibleInitials: 'FL',
-            start: '15/03/2026', end: '01/04/2026',
-            percent: 100, status: 'Concluído', stage: 'Concluído',
-            impediments: '', sharepointLink: '', previousWeekInteractions: '0/5',
-            weekdayLogs: mkWeekLogs(), isArchived: true
-        }
-    ];
-}
-
-function initials(name) {
-    const parts = name.trim().split(' ').filter(Boolean);
-    if (parts.length === 0) return 'XX';
-    if (parts.length === 1) return parts[0].substring(0, 2).toUpperCase();
-    return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
-}
-
-function parseDate(str) {
-    if (!str) return null;
-    const parts = str.split('/');
-    if (parts.length === 2) return new Date(new Date().getFullYear(), parseInt(parts[1]) - 1, parseInt(parts[0]));
-    if (parts.length === 3) return new Date(parseInt(parts[2]), parseInt(parts[1]) - 1, parseInt(parts[0]));
-    return null;
-}
-
-/* ==========================================================================
-   3. INSTÂNCIAS DOS GRÁFICOS
-   ========================================================================== */
-const Charts = {};
-const CHART_FONT = "'Inter', sans-serif";
-const THEME = {
-    primary:  '#1e5adb',
-    success:  '#16a34a',
-    danger:   '#ef4444',
-    gray:     '#64748b',
-    warning:  '#f97316',
-    grid:     '#f1f5f9',
-    text:     '#64748b'
-};
-
-function tooltipDefaults() {
-    return { backgroundColor: '#1e293b', titleFont: { family: CHART_FONT, size: 12 }, bodyFont: { family: CHART_FONT, size: 12 }, padding: 10, cornerRadius: 6 };
-}
-
-function barOpts(extraScales = {}) {
-    return {
-        responsive: true, maintainAspectRatio: false,
-        plugins: { legend: { display: false }, tooltip: tooltipDefaults() },
-        scales: {
-            x: { grid: { color: THEME.grid, drawBorder: false }, ticks: { color: THEME.text, font: { family: CHART_FONT, size: 11 } }, ...extraScales.x },
-            y: { grid: { color: THEME.grid, drawBorder: false }, ticks: { color: THEME.text, font: { family: CHART_FONT, size: 11 } }, ...extraScales.y }
-        }
-    };
-}
-
-function destroyChart(key) {
-    if (Charts[key]) { Charts[key].destroy(); delete Charts[key]; }
-}
-
-function getProjectColor(p) {
-    if (p.status === 'Parado' || p.status === 'Inativo') return THEME.gray;
-    const sDate = parseDate(p.start);
-    if (!sDate) return THEME.success;
-    const days = (new Date() - sDate) / (1000 * 60 * 60 * 24);
-    if (p.type === 'Normal') {
-        if (days > 60 && p.percent < 50) return THEME.danger;
-    } else {
-        if (days > 30 && p.percent < 50) return THEME.danger;
-    }
-    return THEME.success;
-}
-
-/* ==========================================================================
-   4. MÓDULO PRINCIPAL — App
-   ========================================================================== */
 window.App = {
     _drawerProjectId: null,
-    _activeFilters: { priority: '', type: '', status: '', sector: '', search: '' },
-    _archFilters:   { priority: '', sector: '', search: '' },
-    _currentTab: 'dashboard',
-
-    async init() {
-        await State.load();
-        
-        // Supabase Realtime setup
-        db.subscribeToChanges(async (payload) => {
-            await State.load();
-            this.render();
-            // Re-render drawer if open and affected
-            if (this._drawerProjectId) {
-                const p = State.findById(this._drawerProjectId);
-                if (p) this._fillDrawer(p);
-            }
-        });
-
-        this._bindTabs();
-        this._bindFilters();
-        this._bindQuickAdd();
-        this._bindModal();
-        this._bindDrawer();
-        this._bindCollapsibles();
-        this._bindResetWeek();
-        lucide.createIcons();
-        this.render();
-    },
-
-    render() {
-        this._renderKPIs();
-        this._renderAlerts();
-        this._renderTables();
-        this._renderCharts();
-        this._renderDashboardImpediments();
-        lucide.createIcons();
-    },
-
-    _renderKPIs() {
-        const active = State.activeProjects;
-        const archived = State.archivedProjects;
-
-        let totalInteractions = 0;
-        let totalConfirmed = 0;
-        active.forEach(p => {
-            p.weekdayLogs.forEach(l => {
-                if (l.done) totalInteractions++;
-                if (l.confirmed) totalConfirmed++;
-            });
-        });
-
-        // TAXA DE INTERAÇÃO (Respostas / Interações Feitas)
-        const rate = totalInteractions > 0
-            ? Math.round((totalConfirmed / totalInteractions) * 100)
-            : 0;
-
-        document.getElementById('kpi-active-projects').textContent = active.length;
-        document.getElementById('kpi-archived-projects').textContent = archived.length;
-        document.getElementById('kpi-interactions').textContent = totalInteractions;
-        document.getElementById('kpi-replies').textContent = totalConfirmed;
-        document.getElementById('kpi-rate').textContent = rate + '%';
-    },
-
-    _renderAlerts() {
-        const today = new Date();
-        today.setHours(0, 0, 0, 0);
-        const overdueList = [];
-        const noIntList = [];
-
-        State.activeProjects.forEach(p => {
-            const endDate = parseDate(p.end);
-            if (endDate && endDate < today && p.status !== 'Concluído') {
-                overdueList.push(p);
-            }
-            const hasInteraction = p.weekdayLogs.some(l => l.done);
-            if (!hasInteraction) {
-                noIntList.push(p);
-            }
-        });
-
-        this._setAlertDOM('alert-overdue-count', 'alert-overdue-list', overdueList);
-        this._setAlertDOM('alert-noint-count', 'alert-noint-list', noIntList);
-        
-        const el1 = document.getElementById('alert-overdue-count2');
-        const el2 = document.getElementById('alert-noint-count2');
-        if (el1) el1.textContent = overdueList.length;
-        if (el2) el2.textContent = noIntList.length;
-    },
-
-    _setAlertDOM(countId, listId, projects) {
-        const countEl = document.getElementById(countId);
-        const listEl = document.getElementById(listId);
-        if (countEl) countEl.textContent = projects.length;
-        if (listEl) {
-            listEl.innerHTML = projects.map(p =>
-                `<a onclick="App.openDrawer('${p.id}')">• ${p.name}</a>`
-            ).join('');
-        }
-    },
-
-    _renderTables() {
-        // ---- ATIVOS ----
-        const f = this._activeFilters;
-        const filteredActive = State.activeProjects.filter(p => {
-            if (f.priority && p.priority !== f.priority) return false;
-            if (f.type && p.type !== f.type) return false;
-            if (f.status && p.status !== f.status) return false;
-            if (f.sector && p.sector !== f.sector) return false;
-            if (f.search) {
-                const q = f.search.toLowerCase();
-                if (!p.name.toLowerCase().includes(q) && !p.responsibleName.toLowerCase().includes(q)) return false;
-            }
-            return true;
-        });
-
-        const aInt = filteredActive.filter(p => p.sector === 'Interno');
-        const aExt = filteredActive.filter(p => p.sector === 'Externo');
-
-        document.getElementById('count-internos-active').textContent = aInt.length;
-        document.getElementById('count-externos-active').textContent = aExt.length;
-        this._renderRows(aInt, 'active-internos-body', false);
-        this._renderRows(aExt, 'active-externos-body', false);
-
-        const tag = document.getElementById('active-filters-tag');
-        if (tag) tag.style.display = Object.values(f).some(v => v !== '') ? 'inline-flex' : 'none';
-
-        // ---- ARQUIVADOS ----
-        const af = this._archFilters;
-        const filteredArch = State.archivedProjects.filter(p => {
-            if (af.priority && p.priority !== af.priority) return false;
-            if (af.sector && p.sector !== af.sector) return false;
-            if (af.search) {
-                const q = af.search.toLowerCase();
-                if (!p.name.toLowerCase().includes(q) && !p.responsibleName.toLowerCase().includes(q)) return false;
-            }
-            return true;
-        });
-
-        const archInt = filteredArch.filter(p => p.sector === 'Interno');
-        const archExt = filteredArch.filter(p => p.sector === 'Externo');
-
-        document.getElementById('count-internos-archived').textContent = archInt.length;
-        document.getElementById('count-externos-archived').textContent = archExt.length;
-        this._renderRows(archInt, 'archived-internos-body', true);
-        this._renderRows(archExt, 'archived-externos-body', true);
-    },
-
-    _renderRows(list, tbodyId, isArchived) {
-        const tbody = document.getElementById(tbodyId);
-        if (!tbody) return;
-        tbody.innerHTML = '';
-
-        if (list.length === 0) {
-            tbody.innerHTML = `<tr><td colspan="14" style="text-align:center;padding:22px;color:var(--color-text-muted);">Nenhum projeto encontrado.</td></tr>`;
+    _activeFilters: { priority: ``, type: ``, status: ``, sector: ``, search: `` },
+    _archFilters: { priority: ``, sector: ``, search: `` },
+    _currentTab: `dashboard`,
+    async init() { this._bindTabs(), this._bindFilters(), this._bindQuickAdd(), this._bindModal(), this._bindDrawer(), this._bindCollapsibles(), this._bindResetWeek(), lucide.createIcons(), this.render(), await this._refresh(), setInterval(() => void this._refresh(), 1e4); },
+    async _refresh() { if (this._reading || this._writing || this._drawerProjectId || document.hidden)
+    return; this._reading = !0; let e = this._writeRevision; try {
+    let r = await db.loadProjects();
+    e === this._writeRevision && !this._drawerProjectId && State.replace(r) && this.render(), this._loadFailed = !1;
+}
+catch (e) {
+    this._loadFailed || this._toast(e.message), this._loadFailed = !0;
+}
+finally {
+    this._reading = !1;
+} },
+    async _write(e) { if (this._writing)
+    return this._toast(`Aguarde a gravação em andamento e tente novamente.`), !1; this._writing = !0, this._writeRevision = (this._writeRevision || 0) + 1; try {
+    return await e(), !0;
+}
+catch (e) {
+    return this._toast(e.message), !1;
+}
+finally {
+    this._writing = !1;
+} },
+    render() { this._renderKPIs(), this._renderAlerts(), this._renderTables(), this._renderCharts(), this._renderDashboardImpediments(), lucide.createIcons(); },
+    _renderKPIs() { let e = State.activeProjects, t = State.archivedProjects, r = 0, i = 0; e.forEach(e => { e.weekdayLogs.forEach(e => { e.done && r++, e.confirmed && i++; }); }); let a = r > 0 ? Math.round(i / r * 100) : 0; document.getElementById(`kpi-active-projects`).textContent = e.length, document.getElementById(`kpi-archived-projects`).textContent = t.length, document.getElementById(`kpi-interactions`).textContent = r, document.getElementById(`kpi-replies`).textContent = i, document.getElementById(`kpi-rate`).textContent = a + `%`; },
+    _renderAlerts() { let e = new Date; e.setHours(0, 0, 0, 0); let t = [], r = []; State.activeProjects.forEach(n => { let i = parseDate(n.end); i && i < e && n.status !== `Concluído` && t.push(n), n.weekdayLogs.some(e => e.done) || r.push(n); }), this._setAlertDOM(`alert-overdue-count`, `alert-overdue-list`, t), this._setAlertDOM(`alert-noint-count`, `alert-noint-list`, r); let i = document.getElementById(`alert-overdue-count2`), o = document.getElementById(`alert-noint-count2`); i && (i.textContent = t.length), o && (o.textContent = r.length); },
+    _setAlertDOM(e, t, n) { let r = document.getElementById(e), i = document.getElementById(t); r && (r.textContent = n.length), i && (i.innerHTML = n.map(e => `<a onclick="App.openDrawer('${e.id}')">• ${e.name}</a>`).join(``)); },
+    _renderTables() { let e = this._activeFilters, t = State.activeProjects.filter(t => { if (e.priority && t.priority !== e.priority || e.type && t.type !== e.type || e.status && t.status !== e.status || e.sector && t.sector !== e.sector)
+    return !1; if (e.search) {
+    let n = e.search.toLowerCase();
+    if (!t.name.toLowerCase().includes(n) && !t.responsibleName.toLowerCase().includes(n))
+        return !1;
+} return !0; }), r = t.filter(e => e.sector === `Interno`), i = t.filter(e => e.sector === `Externo`); document.getElementById(`count-internos-active`).textContent = r.length, document.getElementById(`count-externos-active`).textContent = i.length, this._renderRows(r, `active-internos-body`, !1), this._renderRows(i, `active-externos-body`, !1); let a = document.getElementById(`active-filters-tag`); a && (a.style.display = Object.values(e).some(e => e !== ``) ? `inline-flex` : `none`); let o = this._archFilters, s = State.archivedProjects.filter(e => { if (o.priority && e.priority !== o.priority || o.sector && e.sector !== o.sector)
+    return !1; if (o.search) {
+    let t = o.search.toLowerCase();
+    if (!e.name.toLowerCase().includes(t) && !e.responsibleName.toLowerCase().includes(t))
+        return !1;
+} return !0; }), c = s.filter(e => e.sector === `Interno`), l = s.filter(e => e.sector === `Externo`); document.getElementById(`count-internos-archived`).textContent = c.length, document.getElementById(`count-externos-archived`).textContent = l.length, this._renderRows(c, `archived-internos-body`, !0), this._renderRows(l, `archived-externos-body`, !0); },
+    _renderRows(e, t, n) {
+    let r = document.getElementById(t);
+    if (r) {
+        if (r.innerHTML = ``, e.length === 0) {
+            r.innerHTML = `<tr><td colspan="14" style="text-align:center;padding:22px;color:var(--color-text-muted);">Nenhum projeto encontrado.</td></tr>`;
             return;
         }
-
-        list.forEach(p => {
-            const tr = document.createElement('tr');
-            const checkedCount = p.weekdayLogs.filter(l => l.done).length;
-
-            const tClass = p.type === 'Rápido' ? 'type-rapido' : p.type === 'Super Rápido' ? 'type-super' : '';
-            const typeHTML = p.type !== 'Normal' ? `<span class="project-type-badge ${tClass}">${p.type}</span>` : '';
-
-            const hasImpediment = p.impediments && p.impediments.trim() !== '' && p.impediments.toLowerCase() !== 'nenhum impedimento';
-            const impHTML = hasImpediment
-                ? `<span class="td-impediments has-block" title="${p.impediments}">${p.impediments}</span>`
-                : `<span class="td-impediments no-block">Nenhum Impedimento</span>`;
-
-            const statusOpts = ['Em Andamento', 'Parado', 'Concluído']
-                .map(s => `<option value="${s}"${p.status === s ? ' selected' : ''}>${s}</option>`).join('');
-                
-            const prioOpts = ['Alta', 'Média', 'Baixa']
-                .map(s => `<option value="${s}"${p.priority === s ? ' selected' : ''}>${s}</option>`).join('');
-
-            const spIcon = p.sharepointLink
-                ? `<button class="btn-row-action action-link" title="Abrir SharePoint" onclick="event.stopPropagation();window.open('${p.sharepointLink}','_blank')"><i data-lucide="external-link"></i></button>`
-                : '';
-
-            tr.innerHTML = `
+        e.forEach(e => {
+            let t = document.createElement(`tr`), i = e.weekdayLogs.filter(e => e.done).length, a = e.type === `Rápido` ? `type-rapido` : e.type === `Super Rápido` ? `type-super` : ``, o = e.type === `Normal` ? `` : `<span class="project-type-badge ${a}">${e.type}</span>`, s = e.impediments && e.impediments.trim() !== `` && e.impediments.toLowerCase() !== `nenhum impedimento` ? `<span class="td-impediments has-block" title="${e.impediments}">${e.impediments}</span>` : `<span class="td-impediments no-block">Nenhum Impedimento</span>`, c = [`Em Andamento`, `Parado`, `Concluído`].map(t => `<option value="${t}"${e.status === t ? ` selected` : ``}>${t}</option>`).join(``), l = [`Alta`, `Média`, `Baixa`].map(t => `<option value="${t}"${e.priority === t ? ` selected` : ``}>${t}</option>`).join(``), u = e.sharepointLink ? `<button class="btn-row-action action-link" title="Abrir SharePoint" onclick="event.stopPropagation();window.open('${e.sharepointLink}','_blank')"><i data-lucide="external-link"></i></button>` : ``;
+            t.innerHTML = `
                 <td>
-                    <div style="font-weight:600;font-size:.8125rem;">${p.name}</div>
+                    <div style="font-weight:600;font-size:.8125rem;">${e.name}</div>
                 </td>
                 <td>
                     <div style="display:flex;align-items:center;gap:6px;">
-                        <select class="inline-select" style="width:auto;padding:2px 4px;font-size:0.7rem;" onchange="App.updateField('${p.id}','priority',this.value)" onclick="event.stopPropagation()">
-                            ${prioOpts}
+                        <select class="inline-select" style="width:auto;padding:2px 4px;font-size:0.7rem;" onchange="App.updateField('${e.id}','priority',this.value)" onclick="event.stopPropagation()">
+                            ${l}
                         </select>
-                        ${typeHTML}
+                        ${o}
                     </div>
                 </td>
                 <td>
                     <div class="td-responsible">
-                        <span class="responsible-badge">${p.responsibleInitials}</span>
-                        <span style="font-size:.78rem;">${p.responsibleName}</span>
+                        <span class="responsible-badge">${e.responsibleInitials}</span>
+                        <span style="font-size:.78rem;">${e.responsibleName}</span>
                     </div>
                 </td>
                 <td class="td-dates">
-                    <div>Início: ${p.start}</div>
-                    <div style="margin-top:3px;">Fim: ${p.end}</div>
+                    <div>Início: ${e.start}</div>
+                    <div style="margin-top:3px;">Fim: ${e.end}</div>
                 </td>
                 <td>
                     <div class="progress-bar-container">
                         <div class="progress-bar-track">
-                            <div class="progress-bar-fill" style="width:${p.percent}%; background:${getProjectColor(p)};"></div>
+                            <div class="progress-bar-fill" style="width:${e.percent}%; background:${getProjectColor(e)};"></div>
                         </div>
-                        <span style="font-size:.75rem;font-weight:700;min-width:30px;">${p.percent}%</span>
+                        <span style="font-size:.75rem;font-weight:700;min-width:30px;">${e.percent}%</span>
                     </div>
                 </td>
                 <td>
-                    <select class="inline-select" onchange="App.updateField('${p.id}','status',this.value)" onclick="event.stopPropagation()">
-                        ${statusOpts}
+                    <select class="inline-select" onchange="App.updateField('${e.id}','status',this.value)" onclick="event.stopPropagation()">
+                        ${c}
                     </select>
                 </td>
-                <td>${impHTML}</td>
-                ${p.weekdayLogs.map((log, i) => `
+                <td>${s}</td>
+                ${e.weekdayLogs.map((t, n) => `
                     <td class="checkbox-cell">
                         <div class="week-checkbox-wrapper">
-                            <div class="custom-checkbox ${log.done ? 'checked' : ''}"
-                                 onclick="event.stopPropagation();App.toggleCheck('${p.id}',${i})"></div>
-                            <span class="response-badge-mini ${log.confirmed ? 'active' : ''}"
-                                  onclick="event.stopPropagation();App.toggleConfirm('${p.id}',${i})">R</span>
+                            <div class="custom-checkbox ${t.done ? `checked` : ``}"
+                                 onclick="event.stopPropagation();App.toggleCheck('${e.id}',${n})"></div>
+                            <span class="response-badge-mini ${t.confirmed ? `active` : ``}"
+                                  onclick="event.stopPropagation();App.toggleConfirm('${e.id}',${n})">R</span>
                         </div>
                     </td>
-                `).join('')}
-                <td style="font-weight:600;text-align:center;font-size:.78rem;">${checkedCount}/5</td>
+                `).join(``)}
+                <td style="font-weight:600;text-align:center;font-size:.78rem;">${i}/5</td>
                 <td>
                     <div class="action-buttons-group">
-                        <button class="btn-row-action action-details" title="Detalhes" onclick="event.stopPropagation();App.openDrawer('${p.id}')">
+                        <button class="btn-row-action action-details" title="Detalhes" onclick="event.stopPropagation();App.openDrawer('${e.id}')">
                             <i data-lucide="file-text"></i>
                         </button>
-                        ${spIcon}
-                        <button class="btn-row-action action-delete" title="Excluir" onclick="event.stopPropagation();App.deleteProject('${p.id}',${isArchived})">
+                        ${u}
+                        <button class="btn-row-action action-delete" title="Excluir" onclick="event.stopPropagation();App.deleteProject('${e.id}',${n})">
                             <i data-lucide="trash-2"></i>
                         </button>
                     </div>
-                </td>`;
-
-            tr.style.cursor = 'pointer';
-            tr.addEventListener('click', () => App.openDrawer(p.id));
-            tbody.appendChild(tr);
+                </td>`, t.style.cursor = `pointer`, t.addEventListener(`click`, () => App.openDrawer(e.id)), r.appendChild(t);
         });
-    },
-
+    }
+},
     _renderDashboardImpediments() {
-        const tbody = document.getElementById('dashboard-impediments-body');
-        if (!tbody) return;
-        tbody.innerHTML = '';
-
-        const critical = State.activeProjects.filter(p =>
-            p.impediments && p.impediments.trim() !== '' &&
-            p.impediments.toLowerCase() !== 'nenhum impedimento'
-        );
-
-        if (critical.length === 0) {
-            tbody.innerHTML = `<tr><td style="padding:18px;text-align:center;color:var(--color-text-muted);">Nenhum impedimento crítico registrado.</td></tr>`;
-            return;
-        }
-
-        critical.forEach(p => {
-            const pClass = p.priority === 'Alta' ? 'badge-alta' : p.priority === 'Baixa' ? 'badge-baixa' : 'badge-media';
-            const tr = document.createElement('tr');
-            tr.style.cursor = 'pointer';
-            tr.innerHTML = `
+    let e = document.getElementById(`dashboard-impediments-body`);
+    if (!e)
+        return;
+    e.innerHTML = ``;
+    let t = State.activeProjects.filter(e => e.impediments && e.impediments.trim() !== `` && e.impediments.toLowerCase() !== `nenhum impedimento`);
+    if (t.length === 0) {
+        e.innerHTML = `<tr><td style="padding:18px;text-align:center;color:var(--color-text-muted);">Nenhum impedimento crítico registrado.</td></tr>`;
+        return;
+    }
+    t.forEach(t => {
+        let n = t.priority === `Alta` ? `badge-alta` : t.priority === `Baixa` ? `badge-baixa` : `badge-media`, r = document.createElement(`tr`);
+        r.style.cursor = `pointer`, r.innerHTML = `
                 <td style="width:40%;">
-                    <div class="imp-project-name">${p.name}</div>
-                    <div class="imp-text">${p.impediments}</div>
+                    <div class="imp-project-name">${t.name}</div>
+                    <div class="imp-text">${t.impediments}</div>
                 </td>
                 <td style="text-align:right;">
-                    <span class="project-priority-badge ${pClass} imp-badge">${p.priority}</span>
-                </td>`;
-            tr.addEventListener('click', () => App.openDrawer(p.id));
-            tbody.appendChild(tr);
-        });
-    },
-
-    _renderCharts() {
-        if (this._currentTab === 'dashboard') {
-            this._drawDashboardCharts();
-        } else if (this._currentTab === 'graficos') {
-            this._drawGraficosCharts();
-        }
-    },
-
+                    <span class="project-priority-badge ${n} imp-badge">${t.priority}</span>
+                </td>`, r.addEventListener(`click`, () => App.openDrawer(t.id)), e.appendChild(r);
+    });
+},
+    _renderCharts() { this._currentTab === `dashboard` ? this._drawDashboardCharts() : this._currentTab === `graficos` && this._drawGraficosCharts(); },
     _drawDashboardCharts() {
-        const active = State.activeProjects;
-
-        const inProgress = active.filter(p => p.status === 'Em Andamento').length;
-        const paused = active.filter(p => p.status === 'Parado').length;
-        const completed = active.filter(p => p.status === 'Concluído').length;
-
-        destroyChart('statusDist');
-        const ctxS = document.getElementById('chart-status-distribution');
-        if (ctxS) {
-            Charts['statusDist'] = new Chart(ctxS, {
-                type: 'doughnut',
-                data: {
-                    labels: ['Em Andamento', 'Parado', 'Concluído'],
-                    datasets: [{ data: [inProgress, paused, completed], backgroundColor: [THEME.primary, THEME.gray, THEME.success], borderWidth: 0, hoverOffset: 4 }]
-                },
-                options: { responsive: true, maintainAspectRatio: false, cutout: '72%', plugins: { legend: { display: false }, tooltip: tooltipDefaults() } }
-            });
-            document.getElementById('legend-status').innerHTML = `
-                <span class="legend-item"><span class="legend-color color-blue"></span> Em Andamento: ${inProgress}</span>
-                <span class="legend-item"><span class="legend-color color-gray"></span> Parado: ${paused}</span>
-                <span class="legend-item"><span class="legend-color color-green"></span> Concluído: ${completed}</span>`;
-        }
-
-        const internais = active.filter(p => p.sector === 'Interno');
-        const externos = active.filter(p => p.sector === 'Externo');
-        destroyChart('perfIO');
-        const ctxP = document.getElementById('chart-performance-io');
-        if (ctxP) {
-            Charts['perfIO'] = new Chart(ctxP, {
-                type: 'bar',
-                data: {
-                    labels: ['Projetos Internos', 'Projetos Externos'],
-                    datasets: [
-                        { label: 'Total', data: [internais.length, externos.length], backgroundColor: THEME.gray, barThickness: 16, borderRadius: 3 },
-                        { label: 'Em Andamento', data: [internais.filter(p => p.status==='Em Andamento').length, externos.filter(p => p.status==='Em Andamento').length], backgroundColor: THEME.primary, barThickness: 16, borderRadius: 3 },
-                        { label: 'Concluídos', data: [internais.filter(p => p.status==='Concluído').length, externos.filter(p => p.status==='Concluído').length], backgroundColor: THEME.success, barThickness: 16, borderRadius: 3 }
-                    ]
-                },
-                options: { ...barOpts({ x: { max: Math.max(10, active.length) } }), indexAxis: 'y', plugins: { legend: { display: true, position: 'bottom' }, tooltip: tooltipDefaults() } }
-            });
-        }
-
-        let currentW = 0; active.forEach(p => { currentW += p.weekdayLogs.filter(l => l.done).length; });
-        let prevW = 0; active.forEach(p => { prevW += parseInt((p.previousWeekInteractions || '0').split('/')[0]) || 0; });
-        destroyChart('interactions');
-        const ctxI = document.getElementById('chart-interactions-comparison');
-        if (ctxI) {
-            Charts['interactions'] = new Chart(ctxI, {
-                type: 'bar',
-                data: {
-                    labels: ['Semana Atual', 'Semana Anterior'],
-                    datasets: [{ label: 'Total de Interações', data: [currentW, prevW], backgroundColor: THEME.primary, borderRadius: 4, barThickness: 50 }]
-                },
-                options: { ...barOpts({ y: { max: Math.max(30, currentW + 5, prevW + 5) } }), plugins: { legend: { display: true, position: 'bottom' }, tooltip: tooltipDefaults() } }
-            });
-        }
-
-        const avgIntPerc = internais.length ? Math.round(internais.reduce((s, p) => s + p.percent, 0) / internais.length) : 0;
-        const avgExtPerc = externos.length ? Math.round(externos.reduce((s, p) => s + p.percent, 0) / externos.length) : 0;
-        destroyChart('avgComp');
-        const ctxA = document.getElementById('chart-avg-completion');
-        if (ctxA) {
-            Charts['avgComp'] = new Chart(ctxA, {
-                type: 'bar',
-                data: {
-                    labels: ['Interno', 'Externo'],
-                    datasets: [{ label: 'Conclusão %', data: [avgIntPerc, avgExtPerc], backgroundColor: '#10b981', borderRadius: 4, barThickness: 60 }]
-                },
-                options: { ...barOpts({ y: { max: 100, ticks: { stepSize: 25 } } }), plugins: { legend: { display: true, position: 'bottom' }, tooltip: tooltipDefaults() } }
-            });
-        }
-
-        const days = ['SEG', 'TER', 'QUA', 'QUI', 'SEX'];
-        const interByDay = days.map((_, i) => active.reduce((sum, p) => sum + (p.weekdayLogs[i]?.done ? 1 : 0), 0));
-        const confByDay = days.map((_, i) => active.reduce((sum, p) => sum + (p.weekdayLogs[i]?.confirmed ? 1 : 0), 0));
-        destroyChart('dailyVol');
-        const ctxD = document.getElementById('chart-daily-volume');
-        if (ctxD) {
-            Charts['dailyVol'] = new Chart(ctxD, {
-                type: 'bar',
-                data: {
-                    labels: days,
-                    datasets: [
-                        { label: 'Interações', data: interByDay, backgroundColor: THEME.primary, borderRadius: 3, barThickness: 18 },
-                        { label: 'Respostas', data: confByDay, backgroundColor: THEME.success, borderRadius: 3, barThickness: 18 }
-                    ]
-                },
-                options: { ...barOpts({ y: { max: Math.max(10, ...interByDay) + 1 } }), plugins: { legend: { display: true, position: 'bottom' }, tooltip: tooltipDefaults() } }
-            });
-        }
-    },
-
-    _drawGraficosCharts() {
-        const active = State.activeProjects;
-
-        const labels = active.map(p => p.name.toUpperCase());
-        const values = active.map(p => p.percent);
-        const colors = active.map(p => getProjectColor(p));
-
-        destroyChart('percentAll');
-        const ctxPC = document.getElementById('chart-percent-completed');
-        if (ctxPC) {
-            Charts['percentAll'] = new Chart(ctxPC, {
-                type: 'bar',
-                data: { labels, datasets: [{ data: values, backgroundColor: colors, borderRadius: 3, barThickness: 16 }] },
-                options: barOpts({ x: { ticks: { font: { family: CHART_FONT, size: 8, weight: '600' }, maxRotation: 45, minRotation: 45 } }, y: { max: 100, ticks: { stepSize: 20 } } })
-            });
-        }
-
-        const stmgo = active.filter(p => p.sector === 'Interno');
-        destroyChart('stmgo');
-        const ctxST = document.getElementById('chart-stmgo-progress');
-        if (ctxST) {
-            Charts['stmgo'] = new Chart(ctxST, {
-                type: 'bar',
-                data: {
-                    labels: stmgo.map(p => p.name.substring(0, 15).toUpperCase()),
-                    datasets: [{ data: stmgo.map(p => p.percent), backgroundColor: stmgo.map(p => getProjectColor(p)), borderRadius: 3, barThickness: 14 }]
-                },
-                options: { ...barOpts({ x: { ticks: { font: { family: CHART_FONT, size: 8, weight: '600' }, maxRotation: 45, minRotation: 45 } }, y: { max: 100, ticks: { stepSize: 20 } } }), plugins: { legend: { display: false }, tooltip: { ...tooltipDefaults(), callbacks: { title: (items) => stmgo[items[0].dataIndex]?.name || '', label: (item) => `${item.raw}%` } } } }
-            });
-        }
-
-        // Renomeado para PROJETOS RÁPIDOS, filtrando por tipo = Rápido ou Super Rápido
-        const rapidos = active.filter(p => p.type === 'Rápido' || p.type === 'Super Rápido');
-        const rapidosColors = rapidos.map(p => getProjectColor(p));
-
-        destroyChart('lightning');
-        const ctxL = document.getElementById('chart-lightning-semaphore');
-        if (ctxL) {
-            // Update Title if possible, or assume HTML is updated (I will update HTML too)
-            Charts['lightning'] = new Chart(ctxL, {
-                type: 'bar',
-                data: {
-                    labels: rapidos.map(p => p.name.substring(0, 15).toUpperCase()),
-                    datasets: [{ data: rapidos.map(p => p.percent), backgroundColor: rapidosColors, borderRadius: 3, barThickness: 14 }]
-                },
-                options: barOpts({ x: { ticks: { font: { family: CHART_FONT, size: 8, weight: '600' }, maxRotation: 45, minRotation: 45 } }, y: { max: 100, ticks: { stepSize: 20 } } })
-            });
-        }
-    },
-
-    toggleCheck(id, dayIndex) {
-        const p = State.findById(id);
-        if (!p) return;
-        p.weekdayLogs[dayIndex].done = !p.weekdayLogs[dayIndex].done;
-        if (!p.weekdayLogs[dayIndex].done) p.weekdayLogs[dayIndex].confirmed = false;
-        State.saveProject(p);
-        this.render();
-        if (this._drawerProjectId === id) this._fillDrawer(p);
-    },
-
-    toggleConfirm(id, dayIndex) {
-        const p = State.findById(id);
-        if (!p) return;
-        if (!p.weekdayLogs[dayIndex].done) {
-            this._toast('Marque a interação antes de confirmar a resposta!');
-            return;
-        }
-        p.weekdayLogs[dayIndex].confirmed = !p.weekdayLogs[dayIndex].confirmed;
-        State.saveProject(p);
-        this.render();
-        if (this._drawerProjectId === id) this._fillDrawer(p);
-        if (p.weekdayLogs[dayIndex].confirmed) this._toast(`Resposta confirmada para "${p.name}" na ${p.weekdayLogs[dayIndex].day}!`);
-    },
-
-    updateField(id, field, value) {
-        const p = State.findById(id);
-        if (!p) return;
-        if (field === 'percent') {
-            p.percent = parseInt(value);
-            if (p.percent === 100) p.status = 'Concluído';
-        } else {
-            p[field] = value;
-        }
-        State.saveProject(p);
-        this.render();
-        if (this._drawerProjectId === id) this._fillDrawer(p);
-    },
-
-    async deleteProject(id, isArchived) {
-        if (!confirm(`Deseja realmente excluir este projeto?`)) return;
-        await db.deleteProject(id);
-        await State.load();
-        this.render();
-        this._toast(`Projeto excluído com sucesso.`);
-    },
-
-    resetWeek() {
-        if (!confirm('Isto arquivará a contagem da semana atual no histórico. Confirmar?')) return;
-        State.activeProjects.forEach(p => {
-            const done = p.weekdayLogs.filter(l => l.done).length;
-            p.previousWeekInteractions = `${done}/5`;
-            p.weekdayLogs.forEach(l => { l.done = false; l.confirmed = false; });
-            State.saveProject(p);
-        });
-        this.render();
-        this._toast('Semana resetada e arquivada com sucesso!');
-    },
-
+    let e = State.activeProjects, t = e.filter(e => e.status === `Em Andamento`).length, r = e.filter(e => e.status === `Parado`).length, i = e.filter(e => e.status === `Concluído`).length;
+    destroyChart(`statusDist`);
+    let a = document.getElementById(`chart-status-distribution`);
+    a && (Charts.statusDist = new Chart(a, { type: `doughnut`, data: { labels: [`Em Andamento`, `Parado`, `Concluído`], datasets: [{ data: [t, r, i], backgroundColor: [THEME.primary, THEME.gray, THEME.success], borderWidth: 0, hoverOffset: 4 }] }, options: { responsive: !0, maintainAspectRatio: !1, cutout: `72%`, plugins: { legend: { display: !1 }, tooltip: tooltipDefaults() } } }), document.getElementById(`legend-status`).innerHTML = `
+                <span class="legend-item"><span class="legend-color color-blue"></span> Em Andamento: ${t}</span>
+                <span class="legend-item"><span class="legend-color color-gray"></span> Parado: ${r}</span>
+                <span class="legend-item"><span class="legend-color color-green"></span> Concluído: ${i}</span>`);
+    let s = e.filter(e => e.sector === `Interno`), f = e.filter(e => e.sector === `Externo`);
+    destroyChart(`perfIO`);
+    let p = document.getElementById(`chart-performance-io`);
+    p && (Charts.perfIO = new Chart(p, { type: `bar`, data: { labels: [`Projetos Internos`, `Projetos Externos`], datasets: [{ label: `Total`, data: [s.length, f.length], backgroundColor: THEME.gray, barThickness: 16, borderRadius: 3 }, { label: `Em Andamento`, data: [s.filter(e => e.status === `Em Andamento`).length, f.filter(e => e.status === `Em Andamento`).length], backgroundColor: THEME.primary, barThickness: 16, borderRadius: 3 }, { label: `Concluídos`, data: [s.filter(e => e.status === `Concluído`).length, f.filter(e => e.status === `Concluído`).length], backgroundColor: THEME.success, barThickness: 16, borderRadius: 3 }] }, options: { ...barOpts({ x: { max: Math.max(10, e.length) } }), indexAxis: `y`, plugins: { legend: { display: !0, position: `bottom` }, tooltip: tooltipDefaults() } } }));
+    let m = 0;
+    e.forEach(e => { m += e.weekdayLogs.filter(e => e.done).length; });
+    let h = 0;
+    e.forEach(e => { h += parseInt((e.previousWeekInteractions || `0`).split(`/`)[0]) || 0; }), destroyChart(`interactions`);
+    let g = document.getElementById(`chart-interactions-comparison`);
+    g && (Charts.interactions = new Chart(g, { type: `bar`, data: { labels: [`Semana Atual`, `Semana Anterior`], datasets: [{ label: `Total de Interações`, data: [m, h], backgroundColor: THEME.primary, borderRadius: 4, barThickness: 50 }] }, options: { ...barOpts({ y: { max: Math.max(30, m + 5, h + 5) } }), plugins: { legend: { display: !0, position: `bottom` }, tooltip: tooltipDefaults() } } }));
+    let _ = s.length ? Math.round(s.reduce((e, t) => e + t.percent, 0) / s.length) : 0, v = f.length ? Math.round(f.reduce((e, t) => e + t.percent, 0) / f.length) : 0;
+    destroyChart(`avgComp`);
+    let y = document.getElementById(`chart-avg-completion`);
+    y && (Charts.avgComp = new Chart(y, { type: `bar`, data: { labels: [`Interno`, `Externo`], datasets: [{ label: `Conclusão %`, data: [_, v], backgroundColor: `#10b981`, borderRadius: 4, barThickness: 60 }] }, options: { ...barOpts({ y: { max: 100, ticks: { stepSize: 25 } } }), plugins: { legend: { display: !0, position: `bottom` }, tooltip: tooltipDefaults() } } }));
+    let b = [`SEG`, `TER`, `QUA`, `QUI`, `SEX`], x = b.map((t, n) => e.reduce((e, t) => e + +!!t.weekdayLogs[n]?.done, 0)), S = b.map((t, n) => e.reduce((e, t) => e + +!!t.weekdayLogs[n]?.confirmed, 0));
+    destroyChart(`dailyVol`);
+    let C = document.getElementById(`chart-daily-volume`);
+    C && (Charts.dailyVol = new Chart(C, { type: `bar`, data: { labels: b, datasets: [{ label: `Interações`, data: x, backgroundColor: THEME.primary, borderRadius: 3, barThickness: 18 }, { label: `Respostas`, data: S, backgroundColor: THEME.success, borderRadius: 3, barThickness: 18 }] }, options: { ...barOpts({ y: { max: Math.max(10, ...x) + 1 } }), plugins: { legend: { display: !0, position: `bottom` }, tooltip: tooltipDefaults() } } }));
+},
+    _drawGraficosCharts() { let e = State.activeProjects, t = e.map(e => e.name.toUpperCase()), r = e.map(e => e.percent), i = e.map(e => getProjectColor(e)); destroyChart(`percentAll`); let a = document.getElementById(`chart-percent-completed`); a && (Charts.percentAll = new Chart(a, { type: `bar`, data: { labels: t, datasets: [{ data: r, backgroundColor: i, borderRadius: 3, barThickness: 16 }] }, options: barOpts({ x: { ticks: { font: { family: CHART_FONT, size: 8, weight: `600` }, maxRotation: 45, minRotation: 45 } }, y: { max: 100, ticks: { stepSize: 20 } } }) })); let c = e.filter(e => e.sector === `Interno`); destroyChart(`stmgo`); let p = document.getElementById(`chart-stmgo-progress`); p && (Charts.stmgo = new Chart(p, { type: `bar`, data: { labels: c.map(e => e.name.substring(0, 15).toUpperCase()), datasets: [{ data: c.map(e => e.percent), backgroundColor: c.map(e => getProjectColor(e)), borderRadius: 3, barThickness: 14 }] }, options: { ...barOpts({ x: { ticks: { font: { family: CHART_FONT, size: 8, weight: `600` }, maxRotation: 45, minRotation: 45 } }, y: { max: 100, ticks: { stepSize: 20 } } }), plugins: { legend: { display: !1 }, tooltip: { ...tooltipDefaults(), callbacks: { title: e => c[e[0].dataIndex]?.name || ``, label: e => `${e.raw}%` } } } } })); let m = e.filter(e => e.type === `Rápido` || e.type === `Super Rápido`), h = m.map(e => getProjectColor(e)); destroyChart(`lightning`); let g = document.getElementById(`chart-lightning-semaphore`); g && (Charts.lightning = new Chart(g, { type: `bar`, data: { labels: m.map(e => e.name.substring(0, 15).toUpperCase()), datasets: [{ data: m.map(e => e.percent), backgroundColor: h, borderRadius: 3, barThickness: 14 }] }, options: barOpts({ x: { ticks: { font: { family: CHART_FONT, size: 8, weight: `600` }, maxRotation: 45, minRotation: 45 } }, y: { max: 100, ticks: { stepSize: 20 } } }) })); },
+    async toggleCheck(e, t) { let r = State.findById(e); if (!r)
+    return; let i = structuredClone(r); if (i.weekdayLogs[t].done = !i.weekdayLogs[t].done, i.weekdayLogs[t].done || (i.weekdayLogs[t].confirmed = !1), !await this._write(() => State.saveProject(i))) {
+    this.render();
+    return;
+} this.render(), this._drawerProjectId === e && this._fillDrawer(i); },
+    async toggleConfirm(e, t) { let r = State.findById(e); if (!r)
+    return; let i = structuredClone(r); if (!i.weekdayLogs[t].done) {
+    this._toast(`Marque a interação antes de confirmar a resposta!`);
+    return;
+} if (i.weekdayLogs[t].confirmed = !i.weekdayLogs[t].confirmed, !await this._write(() => State.saveProject(i))) {
+    this.render();
+    return;
+} this.render(), this._drawerProjectId === e && this._fillDrawer(i), i.weekdayLogs[t].confirmed && this._toast(`Resposta confirmada para "${i.name}" na ${i.weekdayLogs[t].day}!`); },
+    async updateField(e, t, r) { let i = State.findById(e); if (!i)
+    return; let a = structuredClone(i); if (t === `percent` ? (a.percent = parseInt(r), a.percent === 100 && (a.status = `Concluído`)) : a[t] = r, !await this._write(() => State.saveProject(a))) {
+    this.render();
+    return;
+} this.render(), this._drawerProjectId === e && this._fillDrawer(a); },
+    async deleteProject(e, r) { confirm(`Deseja realmente excluir este projeto?`) && await this._write(async () => { await db.deleteProject(e, State.versions.get(e)), State.remove(e); }) && (this.render(), this._toast(`Projeto excluído com sucesso.`)); },
+    async resetWeek() { if (!State.activeProjects.length || !confirm(`Isto arquivará a contagem da semana atual no histórico. Confirmar?`))
+    return; let e = State.activeProjects.map(e => { let t = structuredClone(e); return t.previousWeekInteractions = `${t.weekdayLogs.filter(e => e.done).length}/5`, t.weekdayLogs.forEach(e => { e.done = !1, e.confirmed = !1; }), { project: t, version: State.versions.get(t.id) }; }); await this._write(async () => { let r = new Map((await db.updateWeek(e)).map(e => [e.id, e.version])); e.forEach(({ project: e }) => State.put(e, r.get(e.id))); }) && (this.render(), this._toast(`Semana resetada e arquivada com sucesso!`)); },
     exportPrint() { window.print(); },
-
-    openDrawer(id) {
-        const p = State.findById(id);
-        if (!p) return;
-        this._drawerProjectId = id;
-        this._fillDrawer(p);
-        document.getElementById('project-drawer-overlay').classList.add('open');
-        document.getElementById('project-drawer').classList.add('open');
-        document.getElementById('project-drawer').setAttribute('aria-hidden', 'false');
-    },
-
-    _fillDrawer(p) {
-        document.getElementById('drawer-project-title').textContent = p.name;
-        document.getElementById('drawer-start-date').value = p.start || '';
-        document.getElementById('drawer-end-date').value = p.end || '';
-        document.getElementById('drawer-responsible-name').value = p.responsibleName || '';
-        document.getElementById('drawer-responsible-role').value = p.responsibleRole || '';
-        document.getElementById('drawer-responsible-avatar').textContent = p.responsibleInitials || '--';
-        document.getElementById('drawer-current-stage').value = p.stage || '';
-        document.getElementById('drawer-impediments').value = p.impediments || '';
-        document.getElementById('drawer-status').value = p.status || 'Em Andamento';
-        document.getElementById('drawer-sharepoint-link').value = p.sharepointLink || '';
-
-        // Auto-expand textarea based on content
-        const impEl = document.getElementById('drawer-impediments');
-        impEl.style.height = 'auto';
-        if (impEl.scrollHeight > 50) impEl.style.height = impEl.scrollHeight + 'px';
-
-        const pct = p.percent || 0;
-        document.getElementById('drawer-completion-percent').textContent = `${pct}%`;
-        document.getElementById('drawer-progress-slider').value = pct;
-        document.getElementById('drawer-progress-value').textContent = `${pct}%`;
-        const circumference = 2 * Math.PI * 55;
-        const ring = document.getElementById('drawer-donut-ring');
-        ring.style.strokeDasharray = `${circumference} ${circumference}`;
-        ring.style.strokeDashoffset = circumference - (pct / 100) * circumference;
-        ring.style.stroke = getProjectColor(p); // Atualiza cor no drawer tbm
-
-        const cnt = p.weekdayLogs.filter(l => l.done).length;
-        document.getElementById('drawer-current-week-value').textContent = `Realizadas: ${cnt} de 5`;
-        document.getElementById('drawer-previous-week-value').textContent = `Realizadas: ${p.previousWeekInteractions || '0/5'}`;
-
-        const ul = document.getElementById('drawer-weekday-list');
-        ul.innerHTML = '';
-        p.weekdayLogs.forEach((log, i) => {
-            const li = document.createElement('li');
-            li.className = 'weekday-item';
-            li.innerHTML = `<span class="day-label">${log.day}</span><span class="day-status${log.done ? ' interacted' : ''}">${log.done ? 'Interação realizada' : 'Sem interação'}</span>`;
-            li.addEventListener('click', () => App.toggleCheck(p.id, i));
-            ul.appendChild(li);
-        });
-
-        const badgesEl = document.getElementById('drawer-status-badges');
-        let badgeHTML = '';
-        if (p.status === 'Concluído') badgeHTML += `<span class="badge badge-success">Concluído</span>`;
-        else if (p.status === 'Parado') badgeHTML += `<span class="badge badge-danger">Parado</span>`;
-        else badgeHTML += `<span class="badge badge-warning">Em Andamento</span>`;
-        badgeHTML += p.sector === 'Externo' ? `<span class="badge badge-purple">Externo</span>` : `<span class="badge badge-gray">Interno</span>`;
-        badgeHTML += p.type !== 'Normal' ? `<span class="badge badge-gray">${p.type}</span>` : '';
-        badgesEl.innerHTML = badgeHTML;
-    },
-
-    _closeDrawer() {
-        const id = this._drawerProjectId;
-        if (!id) return;
-        const p = State.findById(id);
-        if (p) {
-            p.responsibleName = document.getElementById('drawer-responsible-name').value;
-            p.responsibleRole = document.getElementById('drawer-responsible-role').value;
-            p.responsibleInitials = initials(p.responsibleName);
-            p.start = document.getElementById('drawer-start-date').value;
-            p.end = document.getElementById('drawer-end-date').value;
-            p.stage = document.getElementById('drawer-current-stage').value;
-            p.impediments = document.getElementById('drawer-impediments').value;
-            p.status = document.getElementById('drawer-status').value;
-            p.sharepointLink = document.getElementById('drawer-sharepoint-link').value;
-            p.percent = parseInt(document.getElementById('drawer-progress-slider').value) || 0;
-            if (p.percent === 100) p.status = 'Concluído';
-            State.saveProject(p);
-        }
-        this._drawerProjectId = null;
-        document.getElementById('project-drawer-overlay').classList.remove('open');
-        document.getElementById('project-drawer').classList.remove('open');
-        document.getElementById('project-drawer').setAttribute('aria-hidden', 'true');
-        this.render();
-    },
-
-    _bindDrawer() {
-        document.getElementById('btn-close-drawer').addEventListener('click', () => this._closeDrawer());
-        document.getElementById('project-drawer-overlay').addEventListener('click', () => this._closeDrawer());
-        document.addEventListener('keydown', e => { if (e.key === 'Escape') this._closeDrawer(); });
-
-        const slider = document.getElementById('drawer-progress-slider');
-        slider.addEventListener('input', () => {
-            const val = parseInt(slider.value);
-            document.getElementById('drawer-progress-value').textContent = `${val}%`;
-            document.getElementById('drawer-completion-percent').textContent = `${val}%`;
-            const circumference = 2 * Math.PI * 55;
-            const ring = document.getElementById('drawer-donut-ring');
-            ring.style.strokeDashoffset = circumference - (val / 100) * circumference;
-        });
-
-        // Auto-expand behavior for textarea
-        const impEl = document.getElementById('drawer-impediments');
-        impEl.addEventListener('input', function() {
-            this.style.height = 'auto';
-            this.style.height = (this.scrollHeight) + 'px';
-        });
-
-        document.getElementById('btn-sharepoint').addEventListener('click', () => {
-            const link = document.getElementById('drawer-sharepoint-link').value.trim();
-            if (link) window.open(link, '_blank');
-            else this._toast('Nenhum link do SharePoint cadastrado para este projeto.');
-        });
-        document.getElementById('btn-export-pdf').addEventListener('click', () => {
-            this._toast('Exportar PDF: funcionalidade vinculada ao botão Imprimir.');
-            window.print();
-        });
-    },
-
-    _bindModal() {
-        const overlay = document.getElementById('new-project-modal-overlay');
-        const modal = document.getElementById('new-project-modal');
-        const closeBtn = document.getElementById('btn-close-modal');
-        const cancelBtn = document.getElementById('btn-cancel-modal');
-        const form = document.getElementById('form-new-project');
-        const sectorHidden = document.getElementById('form-project-sector');
-        const toggleBtns = modal.querySelectorAll('.btn-toggle');
-
-        function open() {
-            form.reset();
-            document.getElementById('form-initial-stage').value = 'Planejamento';
-            sectorHidden.value = 'Interno';
-            toggleBtns.forEach(b => b.classList.toggle('active', b.dataset.sector === 'Interno'));
-            overlay.classList.add('open');
-            modal.classList.add('open');
-            modal.setAttribute('aria-hidden', 'false');
-        }
-
-        function close() {
-            overlay.classList.remove('open');
-            modal.classList.remove('open');
-            modal.setAttribute('aria-hidden', 'true');
-        }
-
-        toggleBtns.forEach(btn => btn.addEventListener('click', () => {
-            toggleBtns.forEach(b => b.classList.remove('active'));
-            btn.classList.add('active');
-            sectorHidden.value = btn.dataset.sector;
-        }));
-
-        closeBtn.addEventListener('click', close);
-        cancelBtn.addEventListener('click', close);
-        overlay.addEventListener('click', close);
-
-        ['btn-open-modal-active', 'btn-open-modal-archived'].forEach(id => {
-            const el = document.getElementById(id);
-            if (el) el.addEventListener('click', open);
-        });
-
-        form.addEventListener('submit', e => {
-            e.preventDefault();
-            const name = document.getElementById('form-project-name').value.trim();
-            const start = document.getElementById('form-start-date').value.trim();
-            const end = document.getElementById('form-end-date').value.trim();
-            const respName = document.getElementById('form-responsible-name').value.trim();
-            const respRole = document.getElementById('form-responsible-role').value.trim();
-
-            if (!name || !start || !end || !respName || !respRole) {
-                this._toast('Preencha todos os campos obrigatórios (*).');
-                return;
-            }
-
-            const rawPriority = document.getElementById('form-priority').value;
-            const priority = rawPriority.replace(/[\u{1F300}-\u{1FFFF}]/gu, '').trim();
-
-            const newP = {
-                id: 'p_' + Date.now(), name, priority: priority || 'Média',
-                type: document.getElementById('form-project-type').value,
-                sector: sectorHidden.value, responsibleName: respName,
-                responsibleRole: respRole, responsibleInitials: initials(respName),
-                start, end, percent: 0, status: 'Em Andamento',
-                stage: document.getElementById('form-initial-stage').value || 'Planejamento',
-                impediments: '', sharepointLink: document.getElementById('form-sharepoint-link').value.trim(),
-                previousWeekInteractions: '0/5', weekdayLogs: mkWeekLogs(), isArchived: false
-            };
-
-            State.activeProjects.push(newP);
-            State.saveProject(newP);
-            close();
-            this.render();
-            this._toast(`Projeto "${name}" criado com sucesso!`);
-        });
-    },
-
-    _bindQuickAdd() {
-        const setupQA = (inputId, btnId) => {
-            const input = document.getElementById(inputId);
-            const btn = document.getElementById(btnId);
-            if (!input || !btn) return;
-            const doAdd = () => {
-                const name = input.value.trim();
-                if (!name) { this._toast('Digite um nome para o projeto!'); return; }
-                const newP = {
-                    id: 'p_' + Date.now(), name, priority: 'Média', type: 'Normal', sector: 'Interno',
-                    responsibleName: 'Sem Responsável', responsibleRole: 'Indefinido', responsibleInitials: 'SR',
-                    start: new Date().toLocaleDateString('pt-BR'), end: '--', percent: 0, status: 'Em Andamento', stage: 'Planejamento',
-                    impediments: '', sharepointLink: '', previousWeekInteractions: '0/5', weekdayLogs: mkWeekLogs(), isArchived: false
-                };
-                State.activeProjects.push(newP);
-                input.value = '';
-                State.saveProject(newP);
-                this.render();
-                this._toast(`Projeto "${name}" adicionado!`);
-            };
-            btn.addEventListener('click', doAdd);
-            input.addEventListener('keydown', e => { if (e.key === 'Enter') doAdd(); });
-        };
-        setupQA('input-quick-add-active', 'btn-quick-add-active');
-        setupQA('input-quick-add-archived', 'btn-quick-add-archived');
-    },
-
-    _bindFilters() {
-        const bind = (id, key, isArch) => {
-            const el = document.getElementById(id);
-            if (!el) return;
-            el.addEventListener('change', () => {
-                if (isArch) this._archFilters[key] = el.value;
-                else this._activeFilters[key] = el.value;
-                this._renderTables();
-            });
-        };
-
-        const bindSearch = (id, key, isArch) => {
-            const el = document.getElementById(id);
-            if (!el) return;
-            el.addEventListener('input', () => {
-                if (isArch) this._archFilters[key] = el.value;
-                else this._activeFilters[key] = el.value;
-                this._renderTables();
-            });
-        };
-
-        // Filtros da aba de Projetos Ativos
-        bind('filter-priority-active', 'priority', false);
-        bind('filter-type-active', 'type', false);
-        bind('filter-status-active', 'status', false);
-        bind('filter-sector-active', 'sector', false);
-        bindSearch('input-search-active', 'search', false);
-
-        // Filtros da aba de Arquivados
-        bind('filter-priority-archived', 'priority', true);
-        bind('filter-sector-archived', 'sector', true);
-        bindSearch('input-search-archived', 'search', true);
-    },
-
-    _bindTabs() {
-        const tabs = document.querySelectorAll('.tab-btn');
-        tabs.forEach(tab => {
-            tab.addEventListener('click', () => {
-                const target = tab.dataset.tab;
-                tabs.forEach(t => t.classList.remove('active'));
-                tab.classList.add('active');
-
-                document.querySelectorAll('.tab-content').forEach(content => {
-                    content.classList.remove('active');
-                });
-
-                const contentEl = document.getElementById(`tab-${target}`);
-                if (contentEl) contentEl.classList.add('active');
-
-                this._currentTab = target;
-                this._renderCharts();
-            });
-        });
-    },
-
-    _bindCollapsibles() {
-        const headers = document.querySelectorAll('.collapsible-header');
-        headers.forEach(header => {
-            header.addEventListener('click', () => {
-                const isExpanded = header.getAttribute('aria-expanded') === 'true';
-                header.setAttribute('aria-expanded', !isExpanded);
-            });
-        });
-    },
-
-    _bindResetWeek() {
-        const btn = document.getElementById('btn-reset-week-active');
-        if (btn) {
-            btn.addEventListener('click', () => this.resetWeek());
-        }
-    },
-
-    _toast(msg) {
-        let toast = document.getElementById('app-toast');
-        if (!toast) {
-            toast = document.createElement('div');
-            toast.id = 'app-toast';
-            toast.style.cssText = `
+    openDrawer(e) { let t = State.findById(e); t && (this._drawerProjectId = e, this._fillDrawer(t), document.getElementById(`project-drawer-overlay`).classList.add(`open`), document.getElementById(`project-drawer`).classList.add(`open`), document.getElementById(`project-drawer`).setAttribute(`aria-hidden`, `false`)); },
+    _fillDrawer(e) { document.getElementById(`drawer-project-title`).textContent = e.name, document.getElementById(`drawer-start-date`).value = e.start || ``, document.getElementById(`drawer-end-date`).value = e.end || ``, document.getElementById(`drawer-responsible-name`).value = e.responsibleName || ``, document.getElementById(`drawer-responsible-role`).value = e.responsibleRole || ``, document.getElementById(`drawer-responsible-avatar`).textContent = e.responsibleInitials || `--`, document.getElementById(`drawer-current-stage`).value = e.stage || ``, document.getElementById(`drawer-impediments`).value = e.impediments || ``, document.getElementById(`drawer-status`).value = e.status || `Em Andamento`, document.getElementById(`drawer-sharepoint-link`).value = e.sharepointLink || ``; let t = document.getElementById(`drawer-impediments`); t.style.height = `auto`, t.scrollHeight > 50 && (t.style.height = t.scrollHeight + `px`); let n = e.percent || 0; document.getElementById(`drawer-completion-percent`).textContent = `${n}%`, document.getElementById(`drawer-progress-slider`).value = n, document.getElementById(`drawer-progress-value`).textContent = `${n}%`; let r = 2 * Math.PI * 55, i = document.getElementById(`drawer-donut-ring`); i.style.strokeDasharray = `${r} ${r}`, i.style.strokeDashoffset = r - n / 100 * r, i.style.stroke = getProjectColor(e); let a = e.weekdayLogs.filter(e => e.done).length; document.getElementById(`drawer-current-week-value`).textContent = `Realizadas: ${a} de 5`, document.getElementById(`drawer-previous-week-value`).textContent = `Realizadas: ${e.previousWeekInteractions || `0/5`}`; let o = document.getElementById(`drawer-weekday-list`); o.innerHTML = ``, e.weekdayLogs.forEach((t, n) => { let r = document.createElement(`li`); r.className = `weekday-item`, r.innerHTML = `<span class="day-label">${t.day}</span><span class="day-status${t.done ? ` interacted` : ``}">${t.done ? `Interação realizada` : `Sem interação`}</span>`, r.addEventListener(`click`, () => App.toggleCheck(e.id, n)), o.appendChild(r); }); let s = document.getElementById(`drawer-status-badges`), c = ``; e.status === `Concluído` ? c += `<span class="badge badge-success">Concluído</span>` : e.status === `Parado` ? c += `<span class="badge badge-danger">Parado</span>` : c += `<span class="badge badge-warning">Em Andamento</span>`, c += e.sector === `Externo` ? `<span class="badge badge-purple">Externo</span>` : `<span class="badge badge-gray">Interno</span>`, c += e.type === `Normal` ? `` : `<span class="badge badge-gray">${e.type}</span>`, s.innerHTML = c; },
+    async _closeDrawer() { let e = this._drawerProjectId; if (!e)
+    return; let t = State.findById(e); if (t) {
+    let e = structuredClone(t);
+    if (e.responsibleName = document.getElementById(`drawer-responsible-name`).value, e.responsibleRole = document.getElementById(`drawer-responsible-role`).value, e.responsibleInitials = initials(e.responsibleName), e.start = document.getElementById(`drawer-start-date`).value, e.end = document.getElementById(`drawer-end-date`).value, e.stage = document.getElementById(`drawer-current-stage`).value, e.impediments = document.getElementById(`drawer-impediments`).value, e.status = document.getElementById(`drawer-status`).value, e.sharepointLink = document.getElementById(`drawer-sharepoint-link`).value, e.percent = parseInt(document.getElementById(`drawer-progress-slider`).value) || 0, e.percent === 100 && (e.status = `Concluído`), JSON.stringify(e) !== JSON.stringify(t) && !await this._write(() => State.saveProject(e)))
+        return;
+} this._drawerProjectId = null, document.getElementById(`project-drawer-overlay`).classList.remove(`open`), document.getElementById(`project-drawer`).classList.remove(`open`), document.getElementById(`project-drawer`).setAttribute(`aria-hidden`, `true`), this.render(); },
+    _bindDrawer() { document.getElementById(`btn-close-drawer`).addEventListener(`click`, () => this._closeDrawer()), document.getElementById(`project-drawer-overlay`).addEventListener(`click`, () => this._closeDrawer()), document.addEventListener(`keydown`, e => { e.key === `Escape` && this._closeDrawer(); }); let e = document.getElementById(`drawer-progress-slider`); e.addEventListener(`input`, () => { let t = parseInt(e.value); document.getElementById(`drawer-progress-value`).textContent = `${t}%`, document.getElementById(`drawer-completion-percent`).textContent = `${t}%`; let n = 2 * Math.PI * 55, r = document.getElementById(`drawer-donut-ring`); r.style.strokeDashoffset = n - t / 100 * n; }), document.getElementById(`drawer-impediments`).addEventListener(`input`, function () { this.style.height = `auto`, this.style.height = this.scrollHeight + `px`; }), document.getElementById(`btn-sharepoint`).addEventListener(`click`, () => { let e = document.getElementById(`drawer-sharepoint-link`).value.trim(); e ? window.open(e, `_blank`) : this._toast(`Nenhum link do SharePoint cadastrado para este projeto.`); }), document.getElementById(`btn-export-pdf`).addEventListener(`click`, () => { this._toast(`Exportar PDF: funcionalidade vinculada ao botão Imprimir.`), window.print(); }); },
+    _bindModal() { let e = document.getElementById(`new-project-modal-overlay`), t = document.getElementById(`new-project-modal`), a = document.getElementById(`btn-close-modal`), o = document.getElementById(`btn-cancel-modal`), s = document.getElementById(`form-new-project`), c = document.getElementById(`form-project-sector`), l = t.querySelectorAll(`.btn-toggle`); function u() { s.reset(), document.getElementById(`form-initial-stage`).value = `Planejamento`, c.value = `Interno`, l.forEach(e => e.classList.toggle(`active`, e.dataset.sector === `Interno`)), e.classList.add(`open`), t.classList.add(`open`), t.setAttribute(`aria-hidden`, `false`); } function d() { e.classList.remove(`open`), t.classList.remove(`open`), t.setAttribute(`aria-hidden`, `true`); } l.forEach(e => e.addEventListener(`click`, () => { l.forEach(e => e.classList.remove(`active`)), e.classList.add(`active`), c.value = e.dataset.sector; })), a.addEventListener(`click`, d), o.addEventListener(`click`, d), e.addEventListener(`click`, d), [`btn-open-modal-active`, `btn-open-modal-archived`].forEach(e => { let t = document.getElementById(e); t && t.addEventListener(`click`, u); }), s.addEventListener(`submit`, async (e) => { e.preventDefault(); let t = document.getElementById(`form-project-name`).value.trim(), a = document.getElementById(`form-start-date`).value.trim(), o = document.getElementById(`form-end-date`).value.trim(), s = document.getElementById(`form-responsible-name`).value.trim(), l = document.getElementById(`form-responsible-role`).value.trim(); if (!t || !a || !o || !s || !l) {
+    this._toast(`Preencha todos os campos obrigatórios (*).`);
+    return;
+} let u = document.getElementById(`form-priority`).value.replace(/[\u{1F300}-\u{1FFFF}]/gu, ``).trim(), f = { id: `p_` + crypto.randomUUID(), name: t, priority: u || `Média`, type: document.getElementById(`form-project-type`).value, sector: c.value, responsibleName: s, responsibleRole: l, responsibleInitials: initials(s), start: a, end: o, percent: 0, status: `Em Andamento`, stage: document.getElementById(`form-initial-stage`).value || `Planejamento`, impediments: ``, sharepointLink: document.getElementById(`form-sharepoint-link`).value.trim(), previousWeekInteractions: `0/5`, weekdayLogs: mkWeekLogs(), isArchived: !1 }; await this._write(() => State.saveProject(f)) && (d(), this.render(), this._toast(`Projeto "${t}" criado com sucesso!`)); }); },
+    _bindQuickAdd() { let e = (e, t) => { let i = document.getElementById(e), a = document.getElementById(t); if (!i || !a)
+    return; let o = async () => { let e = i.value.trim(); if (!e) {
+    this._toast(`Digite um nome para o projeto!`);
+    return;
+} let t = { id: `p_` + crypto.randomUUID(), name: e, priority: `Média`, type: `Normal`, sector: `Interno`, responsibleName: `Sem Responsável`, responsibleRole: `Indefinido`, responsibleInitials: `SR`, start: new Date().toLocaleDateString(`pt-BR`), end: `--`, percent: 0, status: `Em Andamento`, stage: `Planejamento`, impediments: ``, sharepointLink: ``, previousWeekInteractions: `0/5`, weekdayLogs: mkWeekLogs(), isArchived: !1 }; await this._write(() => State.saveProject(t)) && (i.value = ``, this.render(), this._toast(`Projeto "${e}" adicionado!`)); }; a.addEventListener(`click`, o), i.addEventListener(`keydown`, e => { e.key === `Enter` && o(); }); }; e(`input-quick-add-active`, `btn-quick-add-active`), e(`input-quick-add-archived`, `btn-quick-add-archived`); },
+    _bindFilters() { let e = (e, t, n) => { let r = document.getElementById(e); r && r.addEventListener(`change`, () => { n ? this._archFilters[t] = r.value : this._activeFilters[t] = r.value, this._renderTables(); }); }, t = (e, t, n) => { let r = document.getElementById(e); r && r.addEventListener(`input`, () => { n ? this._archFilters[t] = r.value : this._activeFilters[t] = r.value, this._renderTables(); }); }; e(`filter-priority-active`, `priority`, !1), e(`filter-type-active`, `type`, !1), e(`filter-status-active`, `status`, !1), e(`filter-sector-active`, `sector`, !1), t(`input-search-active`, `search`, !1), e(`filter-priority-archived`, `priority`, !0), e(`filter-sector-archived`, `sector`, !0), t(`input-search-archived`, `search`, !0); },
+    _bindTabs() { let e = document.querySelectorAll(`.tab-btn`); e.forEach(t => { t.addEventListener(`click`, () => { let n = t.dataset.tab; e.forEach(e => e.classList.remove(`active`)), t.classList.add(`active`), document.querySelectorAll(`.tab-content`).forEach(e => { e.classList.remove(`active`); }); let r = document.getElementById(`tab-${n}`); r && r.classList.add(`active`), this._currentTab = n, this._renderCharts(); }); }); },
+    _bindCollapsibles() { document.querySelectorAll(`.collapsible-header`).forEach(e => { e.addEventListener(`click`, () => { let t = e.getAttribute(`aria-expanded`) === `true`; e.setAttribute(`aria-expanded`, !t); }); }); },
+    _bindResetWeek() { let e = document.getElementById(`btn-reset-week-active`); e && e.addEventListener(`click`, () => this.resetWeek()); },
+    _toast(e) {
+    let t = document.getElementById(`app-toast`);
+    t || (t = document.createElement(`div`), t.id = `app-toast`, t.style.cssText = `
                 position: fixed; bottom: 20px; right: 20px;
                 background: #1e293b; color: #fff; padding: 12px 20px;
                 border-radius: 8px; font-size: 0.875rem; font-weight: 500;
                 box-shadow: 0 10px 15px -3px rgba(0,0,0,0.1); z-index: 2000;
                 transition: opacity 0.3s ease; opacity: 0; pointer-events: none;
-            `;
-            document.body.appendChild(toast);
-        }
-        toast.textContent = msg;
-        toast.style.opacity = '1';
-        setTimeout(() => { toast.style.opacity = '0'; }, 3000);
-    }
+            `, document.body.appendChild(t)), t.textContent = e, t.style.opacity = `1`, setTimeout(() => { t.style.opacity = `0`; }, 3e3);
+}
 };
 
-document.addEventListener('DOMContentLoaded', () => { App.init(); });
+document.addEventListener(`DOMContentLoaded`, () => { App.init(); });
