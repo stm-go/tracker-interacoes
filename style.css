@@ -401,6 +401,7 @@ body {
 }
 .collapsible-count.count-purple { background: var(--color-purple-bg); color: var(--color-purple); }
 .collapsible-header[aria-expanded="false"] + .collapsible-body { display: none; }
+.collapsible-body { max-width: 100%; overflow-x: auto; }
 
 /* ==========================================================================
    PROJECT TABLE
@@ -476,8 +477,20 @@ body {
     box-shadow: var(--shadow-sm);
 }
 
-/* Impediment text */
-.td-impediments { font-size: .78rem; max-width: 220px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--color-text-muted); }
+/* Full project descriptions: wrap text like the individual PDF. */
+.project-table td.td-description { vertical-align: top; }
+.td-stage, .td-impediments {
+    display: block;
+    font-size: .78rem;
+    line-height: 1.45;
+    min-width: 140px;
+    max-width: 220px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    overflow: visible;
+    text-overflow: clip;
+}
+.td-impediments { color: var(--color-text-muted); }
 .td-impediments.has-block { color: var(--color-danger); font-weight: 500; }
 .td-impediments.no-block  { color: #c8d8eb; font-size: .75rem; }
 
@@ -524,7 +537,7 @@ body {
 #dashboard-impediments-body tr:last-child { border-bottom: none; }
 #dashboard-impediments-body td { padding: 10px 22px; }
 .imp-project-name { font-weight: 600; font-size: .8125rem; color: var(--color-text-main); }
-.imp-text         { font-size: .78rem; color: var(--color-text-muted); margin-top: 2px; }
+.imp-text         { font-size: .78rem; color: var(--color-text-muted); margin-top: 2px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .imp-badge        { font-size: .65rem; font-weight: 700; padding: 3px 8px; border-radius: 10px; white-space: nowrap; }
 
 /* ==========================================================================
@@ -630,7 +643,24 @@ body {
     outline: none;
 }
 .input-group input:focus, .input-group textarea:focus, .input-group select:focus { border-color: var(--color-primary); box-shadow: 0 0 0 3px rgba(30,90,219,.1); }
-#drawer-impediments { border-color: var(--color-danger-border); background: var(--color-danger-bg); resize: none; }
+.drawer-stage-fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.drawer-stage-fields .input-group { min-width: 0; }
+#drawer-current-stage, #drawer-impediments {
+    display: block;
+    min-width: 0;
+    max-width: 100%;
+    min-height: 96px;
+    max-height: 320px;
+    resize: vertical;
+    overflow: auto;
+    line-height: 1.5;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    transition: border-color .15s ease, box-shadow .15s ease;
+    /* Browsers without field-sizing retain the native rows/resize/scroll fallback. */
+    field-sizing: content;
+}
+#drawer-impediments { border-color: var(--color-danger-border); background: var(--color-danger-bg); }
 #drawer-impediments:focus { border-color: var(--color-danger); }
 
 .responsible-row { display: flex; gap: 14px; align-items: center; }
@@ -715,7 +745,8 @@ body {
     .action-buttons-group, .table-tip-banner,
     .btn-row-action, .collapsible-header .collapsible-arrow { display: none !important; }
     .tab-content { display: block !important; opacity: 1 !important; break-inside: avoid; }
-    .collapsible-body { display: block !important; }
+    .collapsible-body { display: block !important; overflow: visible; }
+    .td-stage, .td-impediments { min-width: 0; }
     .app-container { padding: 10px; gap: 16px; max-width: 100%; }
     .kpi-section { grid-template-columns: repeat(5, 1fr); }
     .charts-grid { grid-template-columns: 1fr 1fr; }
@@ -743,9 +774,6 @@ body {
     .kpi-section { grid-template-columns: repeat(2, 1fr); }
     .project-drawer { width: 100%; }
     .cronograma-row, .interaction-cards-row { grid-template-columns: 1fr; }
-    .table-full-grid th:nth-child(n+7):nth-child(-n+11),
-    .table-full-grid td.checkbox-cell { display: none !important; }
-    .project-table tr.sub-headers { display: none !important; }
 }
 
 @media (max-width: 480px) {

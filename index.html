@@ -275,13 +275,15 @@
                         <thead>
                             <tr>
                                 <th rowspan="2">PROJETO</th>
+                                <th rowspan="2">PRIORIDADE / TIPO</th>
                                 <th rowspan="2">RESPONSÁVEL</th>
                                 <th rowspan="2">DATAS</th>
                                 <th rowspan="2">PROGRESSO</th>
                                 <th rowspan="2">STATUS</th>
+                                <th rowspan="2">ETAPA ATUAL</th>
                                 <th rowspan="2">IMPEDIMENTOS</th>
                                 <th colspan="5" class="th-centered-group">SEMANA ATUAL</th>
-                                <th rowspan="2">SEM. ANT.</th>
+                                <th rowspan="2" title="Última contagem semanal registrada; consulte os detalhes para conferir o período.">SEM. ANT.</th>
                                 <th rowspan="2">AÇÕES</th>
                             </tr>
                             <tr class="sub-headers">
@@ -305,13 +307,15 @@
                         <thead>
                             <tr>
                                 <th rowspan="2">PROJETO</th>
+                                <th rowspan="2">PRIORIDADE / TIPO</th>
                                 <th rowspan="2">RESPONSÁVEL</th>
                                 <th rowspan="2">DATAS</th>
                                 <th rowspan="2">PROGRESSO</th>
                                 <th rowspan="2">STATUS</th>
+                                <th rowspan="2">ETAPA ATUAL</th>
                                 <th rowspan="2">IMPEDIMENTOS</th>
                                 <th colspan="5" class="th-centered-group">SEMANA ATUAL</th>
-                                <th rowspan="2">SEM. ANT.</th>
+                                <th rowspan="2" title="Última contagem semanal registrada; consulte os detalhes para conferir o período.">SEM. ANT.</th>
                                 <th rowspan="2">AÇÕES</th>
                             </tr>
                             <tr class="sub-headers">
@@ -371,13 +375,15 @@
                         <thead>
                             <tr>
                                 <th rowspan="2">PROJETO</th>
+                                <th rowspan="2">PRIORIDADE / TIPO</th>
                                 <th rowspan="2">RESPONSÁVEL</th>
                                 <th rowspan="2">DATAS</th>
                                 <th rowspan="2">PROGRESSO</th>
                                 <th rowspan="2">STATUS</th>
+                                <th rowspan="2">ETAPA ATUAL</th>
                                 <th rowspan="2">IMPEDIMENTOS</th>
                                 <th colspan="5" class="th-centered-group">SEMANA ATUAL</th>
-                                <th rowspan="2">SEM. ANT.</th>
+                                <th rowspan="2" title="Última contagem semanal registrada; consulte os detalhes para conferir o período.">SEM. ANT.</th>
                                 <th rowspan="2">AÇÕES</th>
                             </tr>
                             <tr class="sub-headers">
@@ -400,13 +406,15 @@
                         <thead>
                             <tr>
                                 <th rowspan="2">PROJETO</th>
+                                <th rowspan="2">PRIORIDADE / TIPO</th>
                                 <th rowspan="2">RESPONSÁVEL</th>
                                 <th rowspan="2">DATAS</th>
                                 <th rowspan="2">PROGRESSO</th>
                                 <th rowspan="2">STATUS</th>
+                                <th rowspan="2">ETAPA ATUAL</th>
                                 <th rowspan="2">IMPEDIMENTOS</th>
                                 <th colspan="5" class="th-centered-group">SEMANA ATUAL</th>
-                                <th rowspan="2">SEM. ANT.</th>
+                                <th rowspan="2" title="Última contagem semanal registrada; consulte os detalhes para conferir o período.">SEM. ANT.</th>
                                 <th rowspan="2">AÇÕES</th>
                             </tr>
                             <tr class="sub-headers">
@@ -555,7 +563,7 @@
             <!-- Etapa / Status -->
             <section class="drawer-section">
                 <h3>STATUS / ETAPA ATUAL</h3>
-                <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
+                <div class="drawer-stage-fields">
                     <div class="input-group">
                         <label style="font-size:.75rem;font-weight:600;color:var(--color-text-muted);margin-bottom:6px;display:block;">Status</label>
                         <select id="drawer-status" style="width:100%;font-family:var(--font-main);font-size:.875rem;padding:10px 14px;border:1px solid var(--color-border);border-radius:var(--radius-md);outline:none;">
@@ -566,7 +574,7 @@
                     </div>
                     <div class="input-group">
                         <label style="font-size:.75rem;font-weight:600;color:var(--color-text-muted);margin-bottom:6px;display:block;">Etapa Atual</label>
-                        <input type="text" id="drawer-current-stage" placeholder="Ex: Desenvolvimento" aria-label="Etapa atual">
+                        <textarea id="drawer-current-stage" rows="4" placeholder="Ex: Desenvolvimento" aria-label="Etapa atual"></textarea>
                     </div>
                 </div>
             </section>
@@ -574,7 +582,7 @@
             <section class="drawer-section">
                 <h3>IMPEDIMENTOS</h3>
                 <div class="input-group">
-                    <textarea id="drawer-impediments" rows="3" placeholder="Descreva os bloqueios ou impedimentos do projeto" aria-label="Impedimentos"></textarea>
+                    <textarea id="drawer-impediments" rows="4" placeholder="Descreva os bloqueios ou impedimentos do projeto" aria-label="Impedimentos"></textarea>
                 </div>
             </section>
             <!-- SharePoint -->

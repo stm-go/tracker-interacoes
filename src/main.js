@@ -13,6 +13,12 @@ const classificationFields = [
     ['project-sector', 'sector', PROJECT_SECTORS],
 ];
 
+// Project descriptions must remain literal, including attribute quotes.
+function escapeProjectText(value) {
+    const entities = {'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'};
+    return String(value).replace(/[&<>"']/g, char => entities[char]);
+}
+
 function displayDay(iso) { return iso.split('-').reverse().join('/'); }
 function businessMonday(today = businessDate(), lastCompleted = false) {
     const date = new Date(`${today}T00:00:00Z`);
@@ -139,11 +145,11 @@ window.App = {
     let r = document.getElementById(t);
     if (r) {
         if (r.innerHTML = ``, e.length === 0) {
-            r.innerHTML = `<tr><td colspan="14" style="text-align:center;padding:22px;color:var(--color-text-muted);">Nenhum projeto encontrado.</td></tr>`;
+            r.innerHTML = `<tr><td colspan="15" style="text-align:center;padding:22px;color:var(--color-text-muted);">Nenhum projeto encontrado.</td></tr>`;
             return;
         }
         e.forEach(e => {
-            let t = document.createElement(`tr`), i = e.weekdayLogs.filter(e => e.done).length, a = e.type === `Rápido` ? `type-rapido` : e.type === `Super Rápido` ? `type-super` : ``, o = e.type === `Normal` ? `` : `<span class="project-type-badge ${a}">${e.type}</span>`, s = e.impediments && e.impediments.trim() !== `` && e.impediments.toLowerCase() !== `nenhum impedimento` ? `<span class="td-impediments has-block" title="${e.impediments}">${e.impediments}</span>` : `<span class="td-impediments no-block">Nenhum Impedimento</span>`, c = [`Em Andamento`, `Parado`, `Concluído`].map(t => `<option value="${t}"${e.status === t ? ` selected` : ``}>${t}</option>`).join(``), l = [`Alta`, `Média`, `Baixa`].map(t => `<option value="${t}"${e.priority === t ? ` selected` : ``}>${t}</option>`).join(``), u = e.sharepointLink ? `<button class="btn-row-action action-link" title="Abrir SharePoint" onclick="event.stopPropagation();window.open('${e.sharepointLink}','_blank')"><i data-lucide="external-link"></i></button>` : ``;
+            let t = document.createElement(`tr`), previousCount = typeof e.previousWeekInteractions === `string` && /^[0-5]\/5$/.test(e.previousWeekInteractions) ? e.previousWeekInteractions : `—`, a = e.type === `Rápido` ? `type-rapido` : e.type === `Super Rápido` ? `type-super` : ``, o = e.type === `Normal` ? `` : `<span class="project-type-badge ${a}">${e.type}</span>`, s = e.impediments && e.impediments.trim() !== `` && e.impediments.toLowerCase() !== `nenhum impedimento` ? `<span class="td-impediments has-block" title="${escapeProjectText(e.impediments)}">${escapeProjectText(e.impediments)}</span>` : `<span class="td-impediments no-block">Nenhum Impedimento</span>`, c = [`Em Andamento`, `Parado`, `Concluído`].map(t => `<option value="${t}"${e.status === t ? ` selected` : ``}>${t}</option>`).join(``), l = [`Alta`, `Média`, `Baixa`].map(t => `<option value="${t}"${e.priority === t ? ` selected` : ``}>${t}</option>`).join(``), u = e.sharepointLink ? `<button class="btn-row-action action-link" title="Abrir SharePoint" onclick="event.stopPropagation();window.open('${e.sharepointLink}','_blank')"><i data-lucide="external-link"></i></button>` : ``;
             t.innerHTML = `
                 <td>
                     <div style="font-weight:600;font-size:.8125rem;">${e.name}</div>
@@ -179,7 +185,8 @@ window.App = {
                         ${c}
                     </select>
                 </td>
-                <td>${s}</td>
+                <td class="td-description"><span class="td-stage">${typeof e.stage === `string` && e.stage.trim() !== `` ? escapeProjectText(e.stage) : `—`}</span></td>
+                <td class="td-description">${s}</td>
                 ${e.weekdayLogs.map((t, n) => `
                     <td class="checkbox-cell">
                         <div class="week-checkbox-wrapper">
@@ -190,7 +197,7 @@ window.App = {
                         </div>
                     </td>
                 `).join(``)}
-                <td style="font-weight:600;text-align:center;font-size:.78rem;">${i}/5</td>
+                <td style="font-weight:600;text-align:center;font-size:.78rem;">${previousCount}</td>
                 <td>
                     <div class="action-buttons-group">
                         <button class="btn-row-action action-details" title="Detalhes" onclick="event.stopPropagation();App.openDrawer('${e.id}')">
@@ -231,7 +238,7 @@ window.App = {
         r.style.cursor = `pointer`, r.innerHTML = `
                 <td style="width:40%;">
                     <div class="imp-project-name">${t.name}</div>
-                    <div class="imp-text">${t.impediments}</div>
+                    <div class="imp-text">${escapeProjectText(t.impediments)}</div>
                 </td>
                 <td style="text-align:right;">
                     <span class="project-priority-badge ${n} imp-badge">${t.priority}</span>
@@ -562,7 +569,7 @@ window.App = {
         for (const [name, field, allowed] of classificationFields) {
             document.getElementById(`drawer-${name}`).value = allowed.includes(e[field]) ? e[field] : '';
         }
-        document.getElementById(`drawer-project-title`).textContent = e.name, document.getElementById(`drawer-start-date`).value = e.start || ``, document.getElementById(`drawer-end-date`).value = e.end || ``, document.getElementById(`drawer-responsible-name`).value = e.responsibleName || ``, document.getElementById(`drawer-responsible-role`).value = e.responsibleRole || ``, document.getElementById(`drawer-responsible-avatar`).textContent = e.responsibleInitials || `--`, document.getElementById(`drawer-current-stage`).value = e.stage || ``, document.getElementById(`drawer-impediments`).value = e.impediments || ``, document.getElementById(`drawer-status`).value = e.status || `Em Andamento`, document.getElementById(`drawer-sharepoint-link`).value = e.sharepointLink || ``; let t = document.getElementById(`drawer-impediments`); t.style.height = `auto`, t.scrollHeight > 50 && (t.style.height = t.scrollHeight + `px`); let n = e.percent || 0; document.getElementById(`drawer-completion-percent`).textContent = `${n}%`, document.getElementById(`drawer-progress-slider`).value = n, document.getElementById(`drawer-progress-value`).textContent = `${n}%`; let r = 2 * Math.PI * 55, i = document.getElementById(`drawer-donut-ring`); i.style.strokeDasharray = `${r} ${r}`, i.style.strokeDashoffset = r - n / 100 * r, i.style.stroke = getProjectColor(e); this._renderCurrentWeek(e); let s = document.getElementById(`drawer-status-badges`), c = ``; e.status === `Concluído` ? c += `<span class="badge badge-success">Concluído</span>` : e.status === `Parado` ? c += `<span class="badge badge-danger">Parado</span>` : c += `<span class="badge badge-warning">Em Andamento</span>`, c += e.sector === `Externo` ? `<span class="badge badge-purple">Externo</span>` : e.sector === `Interno` ? `<span class="badge badge-gray">Interno</span>` : `<span class="badge badge-gray">Classificação não informada</span>`, c += e.type === `Normal` ? `` : `<span class="badge badge-gray">${PROJECT_TYPES.includes(e.type) ? e.type : 'Tipo não informado'}</span>`, s.innerHTML = c;
+        document.getElementById(`drawer-project-title`).textContent = e.name, document.getElementById(`drawer-start-date`).value = e.start || ``, document.getElementById(`drawer-end-date`).value = e.end || ``, document.getElementById(`drawer-responsible-name`).value = e.responsibleName || ``, document.getElementById(`drawer-responsible-role`).value = e.responsibleRole || ``, document.getElementById(`drawer-responsible-avatar`).textContent = e.responsibleInitials || `--`, document.getElementById(`drawer-current-stage`).value = e.stage || ``, document.getElementById(`drawer-impediments`).value = e.impediments || ``, document.getElementById(`drawer-status`).value = e.status || `Em Andamento`, document.getElementById(`drawer-sharepoint-link`).value = e.sharepointLink || ``; let n = e.percent || 0; document.getElementById(`drawer-completion-percent`).textContent = `${n}%`, document.getElementById(`drawer-progress-slider`).value = n, document.getElementById(`drawer-progress-value`).textContent = `${n}%`; let r = 2 * Math.PI * 55, i = document.getElementById(`drawer-donut-ring`); i.style.strokeDasharray = `${r} ${r}`, i.style.strokeDashoffset = r - n / 100 * r, i.style.stroke = getProjectColor(e); this._renderCurrentWeek(e); let s = document.getElementById(`drawer-status-badges`), c = ``; e.status === `Concluído` ? c += `<span class="badge badge-success">Concluído</span>` : e.status === `Parado` ? c += `<span class="badge badge-danger">Parado</span>` : c += `<span class="badge badge-warning">Em Andamento</span>`, c += e.sector === `Externo` ? `<span class="badge badge-purple">Externo</span>` : e.sector === `Interno` ? `<span class="badge badge-gray">Interno</span>` : `<span class="badge badge-gray">Classificação não informada</span>`, c += e.type === `Normal` ? `` : `<span class="badge badge-gray">${PROJECT_TYPES.includes(e.type) ? e.type : 'Tipo não informado'}</span>`, s.innerHTML = c;
         this._printDrawerBaseline = this._printDrawerFields();
         for (const [name, value] of pending) document.getElementById(`drawer-${name}`).value = value;
         if (pending.some(([name])=>name === 'progress-slider')) {
@@ -570,10 +577,6 @@ window.App = {
             document.getElementById('drawer-progress-value').textContent = `${percent}%`;
             document.getElementById('drawer-completion-percent').textContent = `${percent}%`;
             i.style.strokeDashoffset = r - percent / 100 * r;
-        }
-        if (pending.some(([name])=>name === 'impediments')) {
-            t.style.height = 'auto';
-            if (t.scrollHeight > 50) t.style.height = `${t.scrollHeight}px`;
         }
 
     },
@@ -626,7 +629,7 @@ window.App = {
         document.getElementById('project-drawer').setAttribute('aria-hidden', 'true');
         this.render();
     },
-    _bindDrawer() { document.getElementById(`btn-close-drawer`).addEventListener(`click`, () => this._closeDrawer()), document.getElementById(`project-drawer-overlay`).addEventListener(`click`, () => this._closeDrawer()), document.addEventListener(`keydown`, e => { e.key === `Escape` && this._closeDrawer(); }); let e = document.getElementById(`drawer-progress-slider`); e.addEventListener(`input`, () => { let t = parseInt(e.value); document.getElementById(`drawer-progress-value`).textContent = `${t}%`, document.getElementById(`drawer-completion-percent`).textContent = `${t}%`; let n = 2 * Math.PI * 55, r = document.getElementById(`drawer-donut-ring`); r.style.strokeDashoffset = n - t / 100 * n; }), document.getElementById(`drawer-impediments`).addEventListener(`input`, function () { this.style.height = `auto`, this.style.height = this.scrollHeight + `px`; }), document.getElementById(`btn-sharepoint`).addEventListener(`click`, () => { let e = document.getElementById(`drawer-sharepoint-link`).value.trim(); e ? window.open(e, `_blank`) : this._toast(`Nenhum link do SharePoint cadastrado para este projeto.`, `warning`); }), document.getElementById(`btn-export-pdf`).addEventListener(`click`, () => this.exportProjectPrint()); },
+    _bindDrawer() { document.getElementById(`btn-close-drawer`).addEventListener(`click`, () => this._closeDrawer()), document.getElementById(`project-drawer-overlay`).addEventListener(`click`, () => this._closeDrawer()), document.addEventListener(`keydown`, e => { e.key === `Escape` && this._closeDrawer(); }); let e = document.getElementById(`drawer-progress-slider`); e.addEventListener(`input`, () => { let t = parseInt(e.value); document.getElementById(`drawer-progress-value`).textContent = `${t}%`, document.getElementById(`drawer-completion-percent`).textContent = `${t}%`; let n = 2 * Math.PI * 55, r = document.getElementById(`drawer-donut-ring`); r.style.strokeDashoffset = n - t / 100 * n; }), document.getElementById(`btn-sharepoint`).addEventListener(`click`, () => { let e = document.getElementById(`drawer-sharepoint-link`).value.trim(); e ? window.open(e, `_blank`) : this._toast(`Nenhum link do SharePoint cadastrado para este projeto.`, `warning`); }), document.getElementById(`btn-export-pdf`).addEventListener(`click`, () => this.exportProjectPrint()); },
     _bindModal() { let e = document.getElementById(`new-project-modal-overlay`), t = document.getElementById(`new-project-modal`), a = document.getElementById(`btn-close-modal`), o = document.getElementById(`btn-cancel-modal`), s = document.getElementById(`form-new-project`), c = document.getElementById(`form-project-sector`), l = t.querySelectorAll(`.btn-toggle`); function u() { s.reset(), document.getElementById(`form-initial-stage`).value = `Planejamento`, c.value = `Interno`, l.forEach(e => e.classList.toggle(`active`, e.dataset.sector === `Interno`)), e.classList.add(`open`), t.classList.add(`open`), t.setAttribute(`aria-hidden`, `false`); } function d() { e.classList.remove(`open`), t.classList.remove(`open`), t.setAttribute(`aria-hidden`, `true`); } l.forEach(e => e.addEventListener(`click`, () => { l.forEach(e => e.classList.remove(`active`)), e.classList.add(`active`), c.value = e.dataset.sector; })), a.addEventListener(`click`, d), o.addEventListener(`click`, d), e.addEventListener(`click`, d), [`btn-open-modal-active`, `btn-open-modal-archived`].forEach(e => { let t = document.getElementById(e); t && t.addEventListener(`click`, u); }), s.addEventListener(`submit`, async (e) => { e.preventDefault(); let t = document.getElementById(`form-project-name`).value.trim(), a = document.getElementById(`form-start-date`).value.trim(), o = document.getElementById(`form-end-date`).value.trim(), s = document.getElementById(`form-responsible-name`).value.trim(), l = document.getElementById(`form-responsible-role`).value.trim(); if (!t || !a || !s || !l) {
     this._toast(`Preencha todos os campos obrigatórios (*).`, `warning`);
     return;
