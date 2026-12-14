@@ -169,11 +169,22 @@ window.App = {
                             <i data-lucide="file-text"></i>
                         </button>
                         ${u}
+                        <button type="button" class="btn-row-action action-archive" data-archive-toggle title="${n ? `Restaurar projeto` : `Arquivar projeto`}" aria-label="${n ? `Restaurar projeto` : `Arquivar projeto`}">
+                            <i data-lucide="${n ? `archive-restore` : `archive`}"></i>
+                        </button>
                         <button class="btn-row-action action-delete" title="Excluir" onclick="event.stopPropagation();App.deleteProject('${e.id}',${n})">
                             <i data-lucide="trash-2"></i>
                         </button>
                     </div>
-                </td>`, t.style.cursor = `pointer`, t.addEventListener(`click`, () => App.openDrawer(e.id)), r.appendChild(t);
+                </td>`;
+            t.style.cursor = `pointer`;
+            t.addEventListener(`click`, event => {
+                if (event.target?.closest?.('[data-archive-toggle]')) {
+                    return App.setArchived(e.id, !n);
+                }
+                App.openDrawer(e.id);
+            });
+            r.appendChild(t);
         });
     }
 },
@@ -246,6 +257,22 @@ window.App = {
     this.render();
     return;
 } this.render(), this._drawerProjectId === e && this._fillDrawer(a); },
+    async setArchived(id, archived) {
+        const previous = State.findById(id);
+        if (!previous || typeof archived !== 'boolean' || previous.isArchived === archived) return;
+        // A row action must not discard an unsaved details form.
+        if (this._drawerProjectId) {
+            this._toast('Salve e feche os detalhes antes de arquivar ou restaurar.', 'warning');
+            return;
+        }
+        const action = archived ? 'arquivar' : 'restaurar';
+        if (!confirm(`Deseja realmente ${action} este projeto?`)) return;
+        const project = structuredClone(previous);
+        project.isArchived = archived;
+        if (!await this._write(() => State.saveProject(project))) return;
+        this.render();
+        this._toast(archived ? 'Projeto arquivado com sucesso.' : 'Projeto restaurado com sucesso.', 'success');
+    },
     async deleteProject(e, r) { confirm(`Deseja realmente excluir este projeto?`) && await this._write(async () => { await db.deleteProject(e, State.versions.get(e)), State.remove(e); }) && (this.render(), this._toast(`Projeto excluído com sucesso.`, `success`)); },
     async resetWeek() { if (!State.activeProjects.length || !confirm(`Isto arquivará a contagem da semana atual no histórico. Confirmar?`))
     return; let e = State.activeProjects.map(e => { let t = structuredClone(e); return t.previousWeekInteractions = `${t.weekdayLogs.filter(e => e.done).length}/5`, t.weekdayLogs.forEach(e => { e.done = !1, e.confirmed = !1; }), { project: t, version: State.versions.get(t.id) }; }); await this._write(async () => { let r = new Map((await db.updateWeek(e)).map(e => [e.id, e.version])); e.forEach(({ project: e }) => State.put(e, r.get(e.id))); }) && (this.render(), this._toast(`Semana resetada e arquivada com sucesso!`, `success`)); },

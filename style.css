@@ -506,6 +506,7 @@ body {
 .btn-row-action { background: transparent; border: none; color: var(--color-text-light); cursor: pointer; padding: 5px; border-radius: 4px; display: flex; align-items: center; justify-content: center; transition: var(--transition-fast); }
 .btn-row-action:hover { color: var(--color-text-main); }
 .btn-row-action.action-details:hover { color: var(--color-primary); background: var(--color-primary-light); }
+.btn-row-action.action-archive:hover, .btn-row-action.action-archive:focus-visible { color: var(--color-primary); background: var(--color-primary-light); }
 .btn-row-action.action-delete:hover  { color: var(--color-danger);  background: var(--color-danger-bg); }
 .btn-row-action.action-link:hover    { color: var(--color-success); background: var(--color-success-bg); }
 .btn-row-action i { width: 13px; height: 13px; }

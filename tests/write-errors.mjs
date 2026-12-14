@@ -106,25 +106,25 @@ test('PATCH: complete version list may arrive in a different order',async()=>{
 // Keep the app, its state and rendering code real; simulate only browser/HTTP boundaries.
 async function browser(initialReply) {
   const nodes = new Map(), timers = new Map(), calls = [];
-  let timerId=0, nextId=0, nextResponse, revision=7;
+  let timerId=0, nextId=0, nextResponse, revision=7, confirmed=true;
   const rows=new Map([['p1',{project:clone(project),version:'7'}]]);
   function node(id='') {
     const listeners={}, attrs={}, classes=new Set();
     return {id,textContent:'',innerHTML:'',value:'',style:{},dataset:{},children:[],hidden:false,attrs,
       classList:{add(...v){v.forEach(x=>classes.add(x));},remove(...v){v.forEach(x=>classes.delete(x));},contains(v){return classes.has(v);},toggle(v,on){if(on??!classes.has(v))classes.add(v);else classes.delete(v);}},
       setAttribute(k,v){attrs[k]=String(v);},getAttribute(k){return attrs[k]??null;},querySelectorAll(){return [];},
-      addEventListener(type,fn){listeners[type]=fn;},async fire(type){return listeners[type]?.({preventDefault(){}});},appendChild(child){this.children.push(child);},reset(){}};
+      addEventListener(type,fn){listeners[type]=fn;},async fire(type,event={}){return listeners[type]?.({preventDefault(){},stopPropagation(){},...event});},appendChild(child){this.children.push(child);},reset(){}};
   }
   for (const [,id] of fs.readFileSync(path.join(root,'index.html'),'utf8').matchAll(/\bid="([^"]+)"/g)) nodes.set(id,node(id));
   const document={hidden:false,createElement:()=>node(),getElementById:id=>nodes.get(id)??null,querySelectorAll:()=>[],addEventListener(){},body:{appendChild(n){nodes.set(n.id,n);}}};
   nextResponse=initialReply;
-  const {context,modules}=await loadModules({document,console,structuredClone,confirm:()=>true,crypto:{randomUUID:()=>`test-${++nextId}`},setTimeout(fn,delay){timers.set(++timerId,{fn,delay});return timerId;},clearTimeout(id){timers.delete(id);},setInterval(){},lucide:{createIcons(){}},Chart:class{destroy(){}},fetch:async(url,opts)=>{
+  const {context,modules}=await loadModules({document,console,structuredClone,confirm:()=>confirmed,crypto:{randomUUID:()=>`test-${++nextId}`},setTimeout(fn,delay){timers.set(++timerId,{fn,delay});return timerId;},clearTimeout(id){timers.delete(id);},setInterval(){},lucide:{createIcons(){}},Chart:class{destroy(){}},fetch:async(url,opts)=>{
     assert.equal(url,'/api/projects');const method=opts.method;calls.push(method);
     if(nextResponse){const f=nextResponse;nextResponse=undefined;return f();}
     const body=opts.body?JSON.parse(opts.body):undefined;
     if(method==='GET')return response(200,Array.from(rows.values()));
     if(method==='POST'){rows.set(body.id,{project:body,version:String(++revision)});return response(201,{version:String(revision)});}
-    if(method==='PUT'){rows.set(body.project.id,{project:body.project,version:String(++revision)});return response(200,{version:String(revision)});}
+    if(method==='PUT'){assert.equal(rows.get(body.project.id)?.version,body.version);rows.set(body.project.id,{project:body.project,version:String(++revision)});return response(200,{version:String(revision)});}
     if(method==='PATCH'){const versions=body.map(({project})=>{const version=String(++revision);rows.set(project.id,{project,version});return {id:project.id,version};});return response(200,versions);}
     if(method==='DELETE'){rows.delete(body.id);return response(200,{deleted:true});}
     throw Error(method);
@@ -132,7 +132,7 @@ async function browser(initialReply) {
   const app=context.App;
   const state=modules.get(path.join(root,'src/state.js')).namespace.State;
   await app.init();
-  return {app,state,rows,nodes,timers,calls,failWith(f){nextResponse=f;},expire(id){const t=timers.get(id);if(t){timers.delete(id);t.fn();}},toast:()=>nodes.get('app-toast'),banner:()=>nodes.get('app-load-status')};
+  return {app,state,rows,nodes,timers,calls,setConfirm(value){confirmed=value;},failWith(f){nextResponse=f;},expire(id){const t=timers.get(id);if(t){timers.delete(id);t.fn();}},toast:()=>nodes.get('app-toast'),banner:()=>nodes.get('app-load-status')};
 }
 const offline=()=>{throw new TypeError('Failed to fetch');};
 
@@ -307,4 +307,71 @@ test('M09 ISO date drives overdue alerts consistently',async()=>{
 });
 test('M09 impossible legacy date does not roll into a different month in alerts',async()=>{
   const b=await legacyBrowser({start:'01/01/2000',end:'31/02/2000'});assert.equal(b.nodes.get('alert-overdue-count').textContent,0);
+});
+
+
+// M01: real row events and confirmed state; only DOM/HTTP are simulated.
+function archiveRow(b, archived=false) {
+  const table=b.nodes.get(archived?'archived-internos-body':'active-internos-body');
+  const row=table.children.at(-1);
+  assert.ok(row, 'Project row exists');
+  const label=archived?'Restaurar projeto':'Arquivar projeto';
+  assert.match(row.innerHTML,new RegExp(`<button[^>]*data-archive-toggle[^>]*title="${label}"`));
+  return row;
+}
+function clickArchiveRow(row) {
+  return row.fire('click',{target:{closest:selector=>selector==='[data-archive-toggle]'?{}:null}});
+}
+async function moveProject(b, archived) {
+  await clickArchiveRow(archiveRow(b,!archived));
+}
+test('M01 row action archives last active and restores same record after reload',async()=>{
+  const b=await browser();await b.app.toggleCheck('p1',0);await b.app.toggleConfirm('p1',0);
+  const before=clone(b.state.findById('p1'));const version=b.state.versions.get('p1');
+  await moveProject(b,true);
+  assert.deepEqual(clone(b.rows.get('p1').project),{...before,isArchived:true});
+  assert.equal(b.rows.size,1);assert.notEqual(b.state.versions.get('p1'),version);
+  assert.equal(b.nodes.get('kpi-active-projects').textContent,0);assert.equal(b.nodes.get('kpi-archived-projects').textContent,1);
+  assert.equal(b.nodes.get('kpi-interactions').textContent,0);assert.equal(b.app._drawerProjectId,null);assert.match(b.toast().textContent,/arquivado/i);
+  // Force a fresh state from persisted HTTP rows, not the original local arrays.
+  b.state.replace([]);await b.app._refresh();assert.equal(b.state.archivedProjects.length,1);
+  await moveProject(b,false);
+  assert.deepEqual(clone(b.rows.get('p1').project),before);assert.equal(b.rows.size,1);
+  assert.equal(b.nodes.get('kpi-active-projects').textContent,1);assert.equal(b.nodes.get('kpi-archived-projects').textContent,0);
+  assert.equal(b.nodes.get('kpi-interactions').textContent,1);assert.equal(b.nodes.get('kpi-replies').textContent,1);
+  assert.match(b.toast().textContent,/restaurado/i);assert.equal(b.calls.includes('DELETE'),false);assert.equal(b.calls.includes('POST'),false);
+});
+test('M01 cancellation leaves the confirmed project and version intact',async()=>{
+  const b=await browser();b.setConfirm(false);await moveProject(b,true);
+  assert.equal(b.calls.includes('PUT'),false);assert.equal(b.state.findById('p1').isArchived,false);assert.equal(b.state.versions.get('p1'),'7');assert.equal(b.app._drawerProjectId,null);
+});
+for(const [name,reply,kind] of [['offline',offline,'error'],['conflict',()=>response(409,{error:'O projeto mudou em outra sessão.'}),'warning'],['503',()=>response(503,{}),'error'],['invalid ack',()=>response(200,{}),'error']]){
+  test(`M01 ${name} cannot move confirmed active or archived project`,async()=>{
+    const b=await browser();b.failWith(reply);await moveProject(b,true);
+    assert.equal(b.state.findById('p1').isArchived,false);assert.equal(b.state.versions.get('p1'),'7');assert.equal(b.toast().dataset.kind,kind);
+    await moveProject(b,true);const version=b.state.versions.get('p1');b.failWith(reply);await moveProject(b,false);
+    assert.equal(b.state.findById('p1').isArchived,true);assert.equal(b.state.versions.get('p1'),version);assert.equal(b.toast().dataset.kind,kind);
+    assert.equal(b.nodes.get('kpi-archived-projects').textContent,1);assert.equal(b.rows.size,1);
+  });
+}
+test('M01 pending acknowledgment does not move the project; repeated click cannot duplicate write',async()=>{
+  const b=await browser();let resolve;const row=archiveRow(b);b.failWith(()=>new Promise(r=>{resolve=r;}));
+  const pending=clickArchiveRow(row);assert.equal(b.state.activeProjects.length,1);assert.equal(b.toast().dataset.kind,'info');
+  await clickArchiveRow(row);assert.equal(b.calls.filter(x=>x==='PUT').length,1);assert.equal(b.toast().dataset.kind,'warning');
+  resolve(response(200,{version:'8'}));await pending;assert.equal(b.state.archivedProjects.length,1);
+  await clickArchiveRow(row);assert.equal(b.calls.filter(x=>x==='PUT').length,1);assert.equal(b.state.archivedProjects.length,1);
+});
+test('M01 preserves invalid legacy dates and metadata, excludes archived project from reset',async()=>{
+  const b=await legacyBrowser({start:'f',end:'g',customField:{value:'preservar'}});
+  await b.app.toggleCheck('p1',2);const original=clone(b.state.findById('p1'));await moveProject(b,true);await b.app.resetWeek();
+  assert.equal(b.calls.includes('PATCH'),false);assert.deepEqual(clone(b.rows.get('p1').project),{...original,isArchived:true});
+  await moveProject(b,false);assert.deepEqual(clone(b.rows.get('p1').project),original);
+});
+test('M01 row action cannot discard an open drawer draft',async()=>{
+  const b=await browser();b.app.openDrawer('p1');b.nodes.get('drawer-current-stage').value='Rascunho';
+  await moveProject(b,true);assert.equal(b.calls.includes('PUT'),false);assert.equal(b.app._drawerProjectId,'p1');assert.equal(b.nodes.get('drawer-current-stage').value,'Rascunho');assert.equal(b.toast().dataset.kind,'warning');
+});
+test('M01 row click outside action still opens details and deletion remains separate',async()=>{
+  const b=await browser();const row=archiveRow(b);await row.fire('click',{target:{closest:()=>null}});assert.equal(b.app._drawerProjectId,'p1');await b.app._closeDrawer();
+  await moveProject(b,true);await b.app.deleteProject('p1',true);assert.equal(b.rows.size,0);assert.equal(b.state.archivedProjects.length,0);assert.equal(b.calls.filter(x=>x==='DELETE').length,1);
 });
