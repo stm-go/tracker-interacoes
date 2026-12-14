@@ -107,7 +107,8 @@ test('PATCH: complete version list may arrive in a different order',async()=>{
 async function browser(initialReply) {
   const nodes = new Map(), timers = new Map(), calls = [];
   let timerId=0, nextId=0, nextResponse, nextHistory, revision=7, confirmed=true;
-  const weekCalls=[], historyCalls=[], history=new Map();
+  const weekCalls=[], historyCalls=[], history=new Map(), prints=[];
+  let printError;
   const rows=new Map([['p1',{project:clone(project),version:'7'}]]);
   function node(id='') {
     const listeners={}, attrs={}, classes=new Set();
@@ -117,15 +118,20 @@ async function browser(initialReply) {
       addEventListener(type,fn){listeners[type]=fn;},async fire(type,event={}){return listeners[type]?.({preventDefault(){},stopPropagation(){},...event});},appendChild(child){this.children.push(child);},reset(){}};
   }
   for (const [,id] of fs.readFileSync(path.join(root,'index.html'),'utf8').matchAll(/\bid="([^"]+)"/g)) nodes.set(id,node(id));
-  const document={hidden:false,createElement:()=>node(),getElementById:id=>nodes.get(id)??null,querySelectorAll:()=>[],addEventListener(){},body:{appendChild(n){nodes.set(n.id,n);}}};
+  const bodyNode=node('body');
+  bodyNode.appendChild=n=>nodes.set(n.id,n);
+  const document={hidden:false,createElement:()=>node(),getElementById:id=>nodes.get(id)??null,querySelectorAll:()=>[],addEventListener(){},body:bodyNode};
+  const captureText=n=>n?[n.textContent,...n.children.map(captureText)].join(' '):'';
+  const captureMarkup=n=>n?[n.innerHTML,...n.children.map(captureMarkup)].join(' '):'';
   nextResponse=initialReply;
-  const {context,modules}=await loadModules({document,console,structuredClone,URLSearchParams,confirm:()=>confirmed,crypto:{randomUUID:()=>`test-${++nextId}`},setTimeout(fn,delay){timers.set(++timerId,{fn,delay});return timerId;},clearTimeout(id){timers.delete(id);},setInterval(){},lucide:{createIcons(){}},Chart:class{destroy(){}},fetch:async(url,opts)=>{
+  const {context,modules}=await loadModules({document,console,structuredClone,URLSearchParams,print(){const report=nodes.get('project-print-report');prints.push({individual:bodyNode.classList.contains('printing-project'),text:captureText(report),markup:captureMarkup(report)});if(printError)throw printError;},confirm:()=>confirmed,crypto:{randomUUID:()=>`test-${++nextId}`},setTimeout(fn,delay){timers.set(++timerId,{fn,delay});return timerId;},clearTimeout(id){timers.delete(id);},setInterval(){},lucide:{createIcons(){}},Chart:class{destroy(){}},fetch:async(url,opts)=>{
     const method=opts.method, body=opts.body?JSON.parse(opts.body):undefined;
     if(url.startsWith('/api/projects/history?')){
       assert.equal(method,'GET');historyCalls.push(url);
       if(nextHistory){const f=nextHistory;nextHistory=undefined;return f();}
-      const id=new URL(url,'http://localhost').searchParams.get('id');
-      return response(200,history.get(id)??{entries:[],legacyPreviousWeekInteractions:rows.get(id)?.project.previousWeekInteractions??null,nextBefore:null});
+      const params=new URL(url,'http://localhost').searchParams;
+      const id=params.get('id'),before=params.get('before');
+      return response(200,(before===null?undefined:history.get(`${id}?${before}`))??history.get(id)??{entries:[],legacyPreviousWeekInteractions:rows.get(id)?.project.previousWeekInteractions??null,nextBefore:null});
     }
     if(url==='/api/weeks/close'){
       assert.equal(method,'POST');weekCalls.push(body);
@@ -147,7 +153,7 @@ async function browser(initialReply) {
   const app=context.App;
   const state=modules.get(path.join(root,'src/state.js')).namespace.State;
   await app.init();
-  return {app,state,rows,nodes,timers,calls,weekCalls,historyCalls,history,failHistory(f){nextHistory=f;},setConfirm(value){confirmed=value;},failWith(f){nextResponse=f;},expire(id){const t=timers.get(id);if(t){timers.delete(id);t.fn();}},toast:()=>nodes.get('app-toast'),banner:()=>nodes.get('app-load-status')};
+  return {app,state,rows,nodes,timers,calls,weekCalls,historyCalls,history,prints,bodyNode,failPrint(error){printError=error;},failHistory(f){nextHistory=f;},setConfirm(value){confirmed=value;},failWith(f){nextResponse=f;},expire(id){const t=timers.get(id);if(t){timers.delete(id);t.fn();}},toast:()=>nodes.get('app-toast'),banner:()=>nodes.get('app-load-status')};
 }
 const offline=()=>{throw new TypeError('Failed to fetch');};
 
@@ -466,4 +472,73 @@ test('M04 pagination appends once, preserves prior rows on error and retries the
 });
 test('M04 malformed history response is an error, never confirmed empty',async()=>{
   const b=await browser();b.history.set('p1',historyPage([{...historyEntry(),responses:5}]));b.app.openDrawer('p1');await settle();assert.match(b.nodes.get('drawer-history-status').textContent,/não foi possível/i);assert.equal(b.nodes.get('drawer-history-rows').children.length,0);
+});
+
+// M07: exercise the actual PDF button and inspect the report at the print boundary.
+async function printFixture({archived=false,entries=[historyEntry(),historyEntry('2026-11-30','2026-12-04')],legacy='2/5',projectChanges={}}={}) {
+  const b=await browser();
+  const selected={...clone(project),name:'Projeto exclusivo',responsibleName:'Isabela <b>Teste</b>',responsibleRole:'Analista',stage:'Etapa com acentuação',impediments:'Linha 1\nLinha 2 <img src=x onerror=alert(1)>',sharepointLink:'https://example.invalid/arquivo/'+ 'a'.repeat(180),isArchived:archived,weekdayLogs:historyEntry().weekdayLogs,...projectChanges};
+  b.rows.set('p1',{project:selected,version:'8'});
+  b.rows.set('p2',{project:{...clone(project),id:'p2',name:'OUTRO PROJETO NÃO IMPRIMIR'},version:'9'});
+  b.history.set('p1',historyPage(entries,legacy));
+  await b.app._refresh();b.app.openDrawer('p1');await settle();
+  return b;
+}
+const printClick=b=>b.nodes.get('btn-export-pdf').fire('click');
+const printClean=b=>{
+  assert.equal(b.bodyNode.classList.contains('printing-project'),false);
+  assert.equal(b.nodes.get('project-print-report')?.children.length,0);
+  assert.equal(b.nodes.get('btn-export-pdf').disabled,false);
+  assert.equal(b.calls.some(m=>m!=='GET'),false);
+  assert.equal(b.weekCalls.length,0);
+};
+test('M07 individual PDF contains only the selected confirmed project and complete report fields',async()=>{
+  const b=await printFixture();const original=clone([...b.rows]);await printClick(b);
+  assert.equal(b.prints.length,1);const report=b.prints[0];assert.equal(report.individual,true);
+  for(const expected of ['STMGO','Projeto exclusivo','Isabela <b>Teste</b>','Analista','Alta','Normal','Interno','Ativo','Em Andamento','01/12/2026','31/12/2026','40%','Etapa com acentuação','Linha 1\nLinha 2 <img src=x onerror=alert(1)>','https://example.invalid/arquivo/'+'a'.repeat(180),'SEG','TER','QUA','QUI','SEX','Resposta','Interação','07/12/2026','11/12/2026','30/11/2026','04/12/2026','2/5','sem identificação do período'])assert.ok(report.text.includes(expected),expected);
+  assert.doesNotMatch(report.text,/OUTRO PROJETO/);assert.doesNotMatch(report.markup,/<img|<b>/);
+  assert.deepEqual([...b.rows],original);assert.equal(b.calls.filter(m=>m==='GET').length,3);printClean(b);
+});
+test('M07 archived project and confirmed empty history report missing values without invented dates',async()=>{
+  const b=await printFixture({archived:true,entries:[],legacy:null,projectChanges:{end:null,stage:'',previousWeekInteractions:null}});await printClick(b);
+  assert.equal(b.prints.length,1);const report=b.prints[0];assert.equal(report.individual,true);assert.match(report.text,/Arquivado/);assert.match(report.text,/Nenhuma semana encerrada/);assert.match(report.text,/Não informado/);assert.doesNotMatch(report.text,/OUTRO PROJETO|sem identificação do período/);printClean(b);
+});
+function printPages(b){
+  const entries=Array.from({length:53},(_,i)=>{const d=new Date('2026-12-07T00:00:00Z');d.setUTCDate(d.getUTCDate()-7*i);const start=d.toISOString().slice(0,10);d.setUTCDate(d.getUTCDate()+4);return historyEntry(start,d.toISOString().slice(0,10));});
+  const cursor=entries[51].weekStart;b.history.set('p1',historyPage(entries.slice(0,52),'2/5',cursor));b.history.set(`p1?${cursor}`,historyPage(entries.slice(52),'2/5'));
+  return {entries,cursor};
+}
+test('M07 fetches all 53 weeks with exclusive cursor instead of exporting only the displayed page',async()=>{
+  const b=await printFixture();const {entries,cursor}=printPages(b);await printClick(b);assert.equal(b.prints.length,1);assert.equal(b.prints[0].individual,true);
+  for(const entry of entries){const date=entry.weekStart.split('-').reverse().join('/');assert.equal(b.prints[0].text.split(date).length-1,1,date);}
+  assert.ok(b.historyCalls.at(-1).includes('before='+cursor));printClean(b);
+});
+for(const [name,page] of [['unavailable',null],['wrong legacy',historyPage([historyEntry('2025-12-08','2025-12-12')],'3/5')],['duplicate cursor',historyPage([historyEntry('2026-12-07','2026-12-11')])]])test(`M07 second history page ${name} blocks partial report`,async()=>{
+  const b=await printFixture();const {cursor}=printPages(b);
+  if(page)b.history.set(`p1?${cursor}`,page);else {const original=b.history.get('p1');b.failHistory(()=>{b.failHistory(()=>response(503,{}));return response(200,original);});}
+  await printClick(b);assert.equal(b.prints.length,0);assert.equal(b.toast().dataset.kind,'error');printClean(b);
+});
+test('M07 unsaved drawer draft warns, does not save or print',async()=>{
+  const b=await printFixture();b.nodes.get('drawer-current-stage').value='Rascunho não salvo';await printClick(b);assert.equal(b.prints.length,0);assert.equal(b.toast().dataset.kind,'warning');assert.match(b.toast().textContent,/salv/i);assert.equal(b.nodes.get('drawer-current-stage').value,'Rascunho não salvo');printClean(b);
+});
+test('M07 changed remote version blocks report without changing local state',async()=>{
+  const b=await printFixture();const previous=clone(b.state.findById('p1'));b.rows.set('p1',{project:{...previous,stage:'Outro analista'},version:'99'});await printClick(b);assert.equal(b.prints.length,0);assert.match(b.toast().textContent,/atualiz/i);assert.deepEqual(clone(b.state.findById('p1')),previous);printClean(b);
+});
+test('M07 history read failure cannot print even when drawer has previously displayed history',async()=>{
+  const b=await printFixture();b.failHistory(()=>response(503,{}));await printClick(b);assert.equal(b.prints.length,0);assert.equal(b.toast().dataset.kind,'error');printClean(b);
+});
+test('M07 blocks a report while a write is pending',async()=>{
+  const b=await printFixture();let resolve;b.failWith(()=>new Promise(r=>{resolve=r;}));const pending=b.app.updateField('p1','priority','Baixa');await printClick(b);assert.equal(b.prints.length,0);assert.equal(b.toast().dataset.kind,'warning');resolve(response(503,{}));await pending;
+});
+for(const action of ['switch','reopen','draft'])test(`M07 cancels an in-flight report on ${action}`,async()=>{
+  const b=await printFixture();let resolve;b.failHistory(()=>new Promise(r=>{resolve=r;}));const pending=printClick(b);await settle();assert.equal(typeof resolve,'function','report must request fresh history');
+  if(action==='switch')b.app.openDrawer('p2');else if(action==='reopen')b.app.openDrawer('p1');else b.nodes.get('drawer-impediments').value='Novo rascunho';
+  resolve(response(200,historyPage([historyEntry()])));await pending;assert.equal(b.prints.length,0);assert.equal(b.toast().dataset.kind,'warning');printClean(b);
+});
+test('M07 repeated clicks and general print while loading cannot overlap individual print',async()=>{
+  const b=await printFixture();let resolve;b.failHistory(()=>new Promise(r=>{resolve=r;}));const pending=printClick(b);await settle();assert.equal(b.nodes.get('btn-export-pdf').disabled,true);await printClick(b);b.app.exportPrint();assert.equal(b.prints.length,0);
+  resolve(response(200,historyPage([historyEntry()])));await pending;assert.equal(b.prints.length,1);assert.equal(b.prints[0].individual,true);printClean(b);b.app.exportPrint();assert.equal(b.prints.length,2);assert.equal(b.prints[1].individual,false);assert.equal(b.prints[1].text.trim(),'');
+});
+test('M07 print error restores normal mode and the next general print remains independent',async()=>{
+  const b=await printFixture();b.failPrint(new Error('printer unavailable'));await printClick(b);assert.equal(b.prints.length,1);assert.equal(b.toast().dataset.kind,'error');printClean(b);b.failPrint(null);b.app.exportPrint();assert.equal(b.prints.length,2);assert.equal(b.prints[1].individual,false);assert.equal(b.prints[1].text.trim(),'');
 });

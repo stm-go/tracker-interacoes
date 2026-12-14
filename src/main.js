@@ -2,6 +2,7 @@
 // Existing behavior is deliberately preserved for the subsequent bug audit.
 import { db } from './db.js';
 import { State } from './state.js';
+import { collectProjectHistory, renderProjectReport } from './project-print.js';
 import { parseCalendarDate } from '../server/project-dates.mjs';
 import { businessDate, weekPeriod } from '../server/week-calendar.mjs';
 
@@ -371,7 +372,63 @@ window.App = {
             this._showLoadStatus('Encerramento não confirmado. Atualize a página e confira os projetos e o histórico antes de repetir.');
         }
     },
-    exportPrint() { window.print(); },
+    exportPrint() {
+        if (this._printingProject) {
+            this._toast('Aguarde a preparação do relatório individual.', 'warning');
+            return;
+        }
+        window.print();
+    },
+    _printDrawerFields() {
+        return ['responsible-name','responsible-role','start-date','end-date','current-stage',
+            'impediments','status','sharepoint-link','progress-slider'].map(name=>String(document.getElementById(`drawer-${name}`).value));
+    },
+    _hasPrintDraft() {
+        return !equivalentJson(this._printDrawerFields(),this._printDrawerBaseline);
+    },
+    async exportProjectPrint() {
+        if (this._printingProject) return;
+        const id = this._drawerProjectId, session = this._historyState;
+        const project = State.findById(id), version = State.versions.get(id);
+        if (!project || !session || !version) return;
+        if (this._writing || this._weekClose || this._reading) {
+            this._toast('Aguarde a conclusão da operação antes de exportar.', 'warning');
+            return;
+        }
+        if (this._hasPrintDraft()) {
+            this._toast('Há alterações não salvas. Salve e reabra os detalhes antes de exportar.', 'warning');
+            return;
+        }
+        const snapshot = structuredClone(project);
+        const root = document.getElementById('project-print-report');
+        const button = document.getElementById('btn-export-pdf');
+        const stillCurrent = () => this._drawerProjectId === id && this._historyState === session
+            && !this._writing && !this._weekClose && !this._reading
+            && State.versions.get(id) === version && equivalentJson(State.findById(id),snapshot)
+            && !this._hasPrintDraft();
+        const changed = () => this._toast('Os detalhes ou dados do projeto mudaram. Salve se necessário, feche os detalhes, atualize a página e tente novamente.', 'warning');
+        this._printingProject = true;
+        button.disabled = true;
+        this._toast('Preparando relatório e histórico completo...', 'info');
+        try {
+            const history = await collectProjectHistory(id,db.loadHistory);
+            if (!stillCurrent()) { changed(); return; }
+            const current = (await db.loadProjects()).find(row=>row.project.id === id);
+            if (!stillCurrent() || !current || current.version !== version || !equivalentJson(current.project,snapshot)) {
+                changed(); return;
+            }
+            renderProjectReport(root,snapshot,history);
+            document.body.classList.add('printing-project');
+            window.print();
+        } catch (error) {
+            this._toast('Não foi possível preparar a impressão individual. Confira a conexão e tente novamente.', 'error');
+        } finally {
+            document.body.classList.remove('printing-project');
+            root.replaceChildren();
+            button.disabled = false;
+            this._printingProject = false;
+        }
+    },
     openDrawer(id) {
         const project = State.findById(id);
         if (!project || this._weekClose) return;
@@ -438,7 +495,7 @@ window.App = {
         more.disabled = state.loading;
         more.textContent = state.error ? 'Tentar novamente' : 'Carregar semanas anteriores';
     },
-    _fillDrawer(e) { document.getElementById(`drawer-project-title`).textContent = e.name, document.getElementById(`drawer-start-date`).value = e.start || ``, document.getElementById(`drawer-end-date`).value = e.end || ``, document.getElementById(`drawer-responsible-name`).value = e.responsibleName || ``, document.getElementById(`drawer-responsible-role`).value = e.responsibleRole || ``, document.getElementById(`drawer-responsible-avatar`).textContent = e.responsibleInitials || `--`, document.getElementById(`drawer-current-stage`).value = e.stage || ``, document.getElementById(`drawer-impediments`).value = e.impediments || ``, document.getElementById(`drawer-status`).value = e.status || `Em Andamento`, document.getElementById(`drawer-sharepoint-link`).value = e.sharepointLink || ``; let t = document.getElementById(`drawer-impediments`); t.style.height = `auto`, t.scrollHeight > 50 && (t.style.height = t.scrollHeight + `px`); let n = e.percent || 0; document.getElementById(`drawer-completion-percent`).textContent = `${n}%`, document.getElementById(`drawer-progress-slider`).value = n, document.getElementById(`drawer-progress-value`).textContent = `${n}%`; let r = 2 * Math.PI * 55, i = document.getElementById(`drawer-donut-ring`); i.style.strokeDasharray = `${r} ${r}`, i.style.strokeDashoffset = r - n / 100 * r, i.style.stroke = getProjectColor(e); let a = e.weekdayLogs.filter(e => e.done).length; document.getElementById(`drawer-current-week-value`).textContent = `Realizadas: ${a} de 5`, document.getElementById(`drawer-previous-week-value`).textContent = `Realizadas: ${e.previousWeekInteractions || `0/5`}`; let o = document.getElementById(`drawer-weekday-list`); o.innerHTML = ``, e.weekdayLogs.forEach((t, n) => { let r = document.createElement(`li`); r.className = `weekday-item`, r.innerHTML = `<span class="day-label">${t.day}</span><span class="day-status${t.done ? ` interacted` : ``}">${t.done ? `Interação realizada` : `Sem interação`}</span>`, r.addEventListener(`click`, () => App.toggleCheck(e.id, n)), o.appendChild(r); }); let s = document.getElementById(`drawer-status-badges`), c = ``; e.status === `Concluído` ? c += `<span class="badge badge-success">Concluído</span>` : e.status === `Parado` ? c += `<span class="badge badge-danger">Parado</span>` : c += `<span class="badge badge-warning">Em Andamento</span>`, c += e.sector === `Externo` ? `<span class="badge badge-purple">Externo</span>` : `<span class="badge badge-gray">Interno</span>`, c += e.type === `Normal` ? `` : `<span class="badge badge-gray">${e.type}</span>`, s.innerHTML = c; },
+    _fillDrawer(e) { document.getElementById(`drawer-project-title`).textContent = e.name, document.getElementById(`drawer-start-date`).value = e.start || ``, document.getElementById(`drawer-end-date`).value = e.end || ``, document.getElementById(`drawer-responsible-name`).value = e.responsibleName || ``, document.getElementById(`drawer-responsible-role`).value = e.responsibleRole || ``, document.getElementById(`drawer-responsible-avatar`).textContent = e.responsibleInitials || `--`, document.getElementById(`drawer-current-stage`).value = e.stage || ``, document.getElementById(`drawer-impediments`).value = e.impediments || ``, document.getElementById(`drawer-status`).value = e.status || `Em Andamento`, document.getElementById(`drawer-sharepoint-link`).value = e.sharepointLink || ``; let t = document.getElementById(`drawer-impediments`); t.style.height = `auto`, t.scrollHeight > 50 && (t.style.height = t.scrollHeight + `px`); let n = e.percent || 0; document.getElementById(`drawer-completion-percent`).textContent = `${n}%`, document.getElementById(`drawer-progress-slider`).value = n, document.getElementById(`drawer-progress-value`).textContent = `${n}%`; let r = 2 * Math.PI * 55, i = document.getElementById(`drawer-donut-ring`); i.style.strokeDasharray = `${r} ${r}`, i.style.strokeDashoffset = r - n / 100 * r, i.style.stroke = getProjectColor(e); let a = e.weekdayLogs.filter(e => e.done).length; document.getElementById(`drawer-current-week-value`).textContent = `Realizadas: ${a} de 5`, document.getElementById(`drawer-previous-week-value`).textContent = `Realizadas: ${e.previousWeekInteractions || `0/5`}`; let o = document.getElementById(`drawer-weekday-list`); o.innerHTML = ``, e.weekdayLogs.forEach((t, n) => { let r = document.createElement(`li`); r.className = `weekday-item`, r.innerHTML = `<span class="day-label">${t.day}</span><span class="day-status${t.done ? ` interacted` : ``}">${t.done ? `Interação realizada` : `Sem interação`}</span>`, r.addEventListener(`click`, () => App.toggleCheck(e.id, n)), o.appendChild(r); }); let s = document.getElementById(`drawer-status-badges`), c = ``; e.status === `Concluído` ? c += `<span class="badge badge-success">Concluído</span>` : e.status === `Parado` ? c += `<span class="badge badge-danger">Parado</span>` : c += `<span class="badge badge-warning">Em Andamento</span>`, c += e.sector === `Externo` ? `<span class="badge badge-purple">Externo</span>` : `<span class="badge badge-gray">Interno</span>`, c += e.type === `Normal` ? `` : `<span class="badge badge-gray">${e.type}</span>`, s.innerHTML = c; this._printDrawerBaseline = this._printDrawerFields(); },
     async _closeDrawer() {
         const id = this._drawerProjectId;
         if (!id) return;
@@ -467,7 +524,7 @@ window.App = {
         document.getElementById('project-drawer').setAttribute('aria-hidden', 'true');
         this.render();
     },
-    _bindDrawer() { document.getElementById(`btn-close-drawer`).addEventListener(`click`, () => this._closeDrawer()), document.getElementById(`project-drawer-overlay`).addEventListener(`click`, () => this._closeDrawer()), document.addEventListener(`keydown`, e => { e.key === `Escape` && this._closeDrawer(); }); let e = document.getElementById(`drawer-progress-slider`); e.addEventListener(`input`, () => { let t = parseInt(e.value); document.getElementById(`drawer-progress-value`).textContent = `${t}%`, document.getElementById(`drawer-completion-percent`).textContent = `${t}%`; let n = 2 * Math.PI * 55, r = document.getElementById(`drawer-donut-ring`); r.style.strokeDashoffset = n - t / 100 * n; }), document.getElementById(`drawer-impediments`).addEventListener(`input`, function () { this.style.height = `auto`, this.style.height = this.scrollHeight + `px`; }), document.getElementById(`btn-sharepoint`).addEventListener(`click`, () => { let e = document.getElementById(`drawer-sharepoint-link`).value.trim(); e ? window.open(e, `_blank`) : this._toast(`Nenhum link do SharePoint cadastrado para este projeto.`, `warning`); }), document.getElementById(`btn-export-pdf`).addEventListener(`click`, () => { this._toast(`Exportar PDF: funcionalidade vinculada ao botão Imprimir.`), window.print(); }); },
+    _bindDrawer() { document.getElementById(`btn-close-drawer`).addEventListener(`click`, () => this._closeDrawer()), document.getElementById(`project-drawer-overlay`).addEventListener(`click`, () => this._closeDrawer()), document.addEventListener(`keydown`, e => { e.key === `Escape` && this._closeDrawer(); }); let e = document.getElementById(`drawer-progress-slider`); e.addEventListener(`input`, () => { let t = parseInt(e.value); document.getElementById(`drawer-progress-value`).textContent = `${t}%`, document.getElementById(`drawer-completion-percent`).textContent = `${t}%`; let n = 2 * Math.PI * 55, r = document.getElementById(`drawer-donut-ring`); r.style.strokeDashoffset = n - t / 100 * n; }), document.getElementById(`drawer-impediments`).addEventListener(`input`, function () { this.style.height = `auto`, this.style.height = this.scrollHeight + `px`; }), document.getElementById(`btn-sharepoint`).addEventListener(`click`, () => { let e = document.getElementById(`drawer-sharepoint-link`).value.trim(); e ? window.open(e, `_blank`) : this._toast(`Nenhum link do SharePoint cadastrado para este projeto.`, `warning`); }), document.getElementById(`btn-export-pdf`).addEventListener(`click`, () => this.exportProjectPrint()); },
     _bindModal() { let e = document.getElementById(`new-project-modal-overlay`), t = document.getElementById(`new-project-modal`), a = document.getElementById(`btn-close-modal`), o = document.getElementById(`btn-cancel-modal`), s = document.getElementById(`form-new-project`), c = document.getElementById(`form-project-sector`), l = t.querySelectorAll(`.btn-toggle`); function u() { s.reset(), document.getElementById(`form-initial-stage`).value = `Planejamento`, c.value = `Interno`, l.forEach(e => e.classList.toggle(`active`, e.dataset.sector === `Interno`)), e.classList.add(`open`), t.classList.add(`open`), t.setAttribute(`aria-hidden`, `false`); } function d() { e.classList.remove(`open`), t.classList.remove(`open`), t.setAttribute(`aria-hidden`, `true`); } l.forEach(e => e.addEventListener(`click`, () => { l.forEach(e => e.classList.remove(`active`)), e.classList.add(`active`), c.value = e.dataset.sector; })), a.addEventListener(`click`, d), o.addEventListener(`click`, d), e.addEventListener(`click`, d), [`btn-open-modal-active`, `btn-open-modal-archived`].forEach(e => { let t = document.getElementById(e); t && t.addEventListener(`click`, u); }), s.addEventListener(`submit`, async (e) => { e.preventDefault(); let t = document.getElementById(`form-project-name`).value.trim(), a = document.getElementById(`form-start-date`).value.trim(), o = document.getElementById(`form-end-date`).value.trim(), s = document.getElementById(`form-responsible-name`).value.trim(), l = document.getElementById(`form-responsible-role`).value.trim(); if (!t || !a || !s || !l) {
     this._toast(`Preencha todos os campos obrigatórios (*).`, `warning`);
     return;
