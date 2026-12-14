@@ -93,3 +93,24 @@ test('PATCH stale second version rolls back first valid edit',async()=>{
 test('PATCH supports resetting legacy rows without rewriting dates',async()=>{
   const q={...project,id:'p2',start:'f',end:'g'};const f=fixture([project,q]);const changed={...q,previousWeekInteractions:'2/5'};assert.deepEqual(await f.repo.updateWeek([{project:changed,version:'7'},{project,version:'7'}]),[{id:'p1',version:'8'},{id:'p2',version:'9'}]);assert.deepEqual(f.get('p2').project,changed);
 });
+
+// M02: classifications are independent, exact, and validated before SQL writes.
+for (const type of ['Normal','Rápido','Super Rápido']) for (const sector of ['Interno','Externo']) test(`M02 repository persists ${type}/${sector} exactly`, async()=>{
+  const p={...project,type,sector}; const created=fixture();
+  assert.equal(await created.repo.create(p),'8');assert.deepEqual(created.get('p1'),{project:p,version:'8'});
+  const updated=fixture([project]);assert.equal(await updated.repo.update({project:p,version:'7'}),'8');assert.deepEqual(updated.get('p1'),{project:p,version:'8'});
+});
+const invalidClass=error=>error.status===400 && /tipo|classifica/i.test(error.message);
+for (const field of ['type','sector']) for (const value of ['',null,undefined,'Outro',42]) test(`M02 rejects new or changed ${field}=${JSON.stringify(value)}`,async()=>{
+  const p={...project,[field]:value};if(value===undefined)delete p[field];
+  const created=fixture();await assert.rejects(()=>created.repo.create(p),invalidClass);assert.equal(created.size(),0);
+  const updated=fixture([project]);await assert.rejects(()=>updated.repo.update({project:p,version:'7'}),invalidClass);assert.deepEqual(updated.get('p1'),{project,version:'7'});
+});
+for (const old of [{type:'Legado',sector:null},{type:undefined,sector:undefined}]) test(`M02 unchanged legacy classification can be preserved and corrected: ${JSON.stringify(old)}`,async()=>{
+  const legacy={...project,...old};const f=fixture([legacy]);const edited={...legacy,stage:'Execução',isArchived:true};
+  assert.equal(await f.repo.update({project:edited,version:'7'}),'8');assert.deepEqual(f.get('p1').project,edited);
+  const fixed={...edited,type:'Super Rápido',sector:'Externo'};assert.equal(await f.repo.update({project:fixed,version:'8'}),'9');assert.deepEqual(f.get('p1').project,fixed);
+});
+test('M02 stale version wins over invalid classification and preserves stored project',async()=>{
+  const f=fixture([project]);assert.equal(await f.repo.update({project:{...project,sector:'Outro'},version:'6'}),null);assert.deepEqual(f.get('p1'),{project,version:'7'});
+});

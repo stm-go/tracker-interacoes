@@ -107,7 +107,7 @@ test('PATCH: complete version list may arrive in a different order',async()=>{
 async function browser(initialReply) {
   const nodes = new Map(), timers = new Map(), calls = [];
   let timerId=0, nextId=0, nextResponse, nextHistory, revision=7, confirmed=true;
-  const weekCalls=[], historyCalls=[], history=new Map(), prints=[];
+  const weekCalls=[], historyCalls=[], history=new Map(), prints=[], charts=new Map();
   let printError;
   const rows=new Map([['p1',{project:clone(project),version:'7'}]]);
   function node(id='') {
@@ -124,7 +124,7 @@ async function browser(initialReply) {
   const captureText=n=>n?[n.textContent,...n.children.map(captureText)].join(' '):'';
   const captureMarkup=n=>n?[n.innerHTML,...n.children.map(captureMarkup)].join(' '):'';
   nextResponse=initialReply;
-  const {context,modules}=await loadModules({document,console,structuredClone,URLSearchParams,print(){const report=nodes.get('project-print-report');prints.push({individual:bodyNode.classList.contains('printing-project'),text:captureText(report),markup:captureMarkup(report)});if(printError)throw printError;},confirm:()=>confirmed,crypto:{randomUUID:()=>`test-${++nextId}`},setTimeout(fn,delay){timers.set(++timerId,{fn,delay});return timerId;},clearTimeout(id){timers.delete(id);},setInterval(){},lucide:{createIcons(){}},Chart:class{destroy(){}},fetch:async(url,opts)=>{
+  const {context,modules}=await loadModules({document,console,structuredClone,URLSearchParams,print(){const report=nodes.get('project-print-report');prints.push({individual:bodyNode.classList.contains('printing-project'),text:captureText(report),markup:captureMarkup(report)});if(printError)throw printError;},confirm:()=>confirmed,crypto:{randomUUID:()=>`test-${++nextId}`},setTimeout(fn,delay){timers.set(++timerId,{fn,delay});return timerId;},clearTimeout(id){timers.delete(id);},setInterval(){},lucide:{createIcons(){}},Chart:class{constructor(el,config){charts.set(el.id,JSON.parse(JSON.stringify(config.data)));}destroy(){}},fetch:async(url,opts)=>{
     const method=opts.method, body=opts.body?JSON.parse(opts.body):undefined;
     if(url.startsWith('/api/projects/history?')){
       assert.equal(method,'GET');historyCalls.push(url);
@@ -153,7 +153,7 @@ async function browser(initialReply) {
   const app=context.App;
   const state=modules.get(path.join(root,'src/state.js')).namespace.State;
   await app.init();
-  return {app,state,rows,nodes,timers,calls,weekCalls,historyCalls,history,prints,bodyNode,failPrint(error){printError=error;},failHistory(f){nextHistory=f;},setConfirm(value){confirmed=value;},failWith(f){nextResponse=f;},expire(id){const t=timers.get(id);if(t){timers.delete(id);t.fn();}},toast:()=>nodes.get('app-toast'),banner:()=>nodes.get('app-load-status')};
+  return {app,state,rows,nodes,timers,calls,weekCalls,historyCalls,history,prints,charts,bodyNode,failPrint(error){printError=error;},failHistory(f){nextHistory=f;},setConfirm(value){confirmed=value;},failWith(f){nextResponse=f;},expire(id){const t=timers.get(id);if(t){timers.delete(id);t.fn();}},toast:()=>nodes.get('app-toast'),banner:()=>nodes.get('app-load-status')};
 }
 const offline=()=>{throw new TypeError('Failed to fetch');};
 
@@ -235,8 +235,9 @@ test('Failed quick-add preserves draft and does not create local record',async()
 
 test('Failed full-form submit preserves typed fields and open form',async()=>{
   const b=await browser();await b.nodes.get('btn-open-modal-active').fire('click');
-  for(const [id,value] of Object.entries({'form-project-name':'Rascunho','form-start-date':'01/12/2026','form-end-date':'31/12/2026','form-responsible-name':'Pessoa','form-responsible-role':'Analista'}))b.nodes.get(id).value=value;
+  for(const [id,value] of Object.entries({'form-project-name':'Rascunho','form-project-type':'Normal','form-start-date':'01/12/2026','form-end-date':'31/12/2026','form-responsible-name':'Pessoa','form-responsible-role':'Analista'}))b.nodes.get(id).value=value;
   b.failWith(offline);await b.nodes.get('form-new-project').fire('submit');
+  assert.equal(b.calls.filter(m=>m==='POST').length,1);
   assert.equal(b.nodes.get('new-project-modal').classList.contains('open'),true);
   assert.equal(b.nodes.get('form-project-name').value,'Rascunho');
   assert.equal(b.state.activeProjects.length,1);assert.equal(b.toast().dataset.kind,'error');
@@ -286,7 +287,7 @@ test('Lost acknowledgment after server commit is reported as unconfirmed, not fa
 // M09: use the existing real-application harness to verify form and drawer behavior.
 async function fillNewProject(b, start, end) {
   await b.nodes.get('btn-open-modal-active').fire('click');
-  for(const [id,value] of Object.entries({'form-project-name':'Teste de datas','form-start-date':start,'form-end-date':end,'form-responsible-name':'Pessoa','form-responsible-role':'Analista'})) b.nodes.get(id).value=value;
+  for(const [id,value] of Object.entries({'form-project-name':'Teste de datas','form-project-type':'Normal','form-start-date':start,'form-end-date':end,'form-responsible-name':'Pessoa','form-responsible-role':'Analista'})) b.nodes.get(id).value=value;
 }
 for(const [name,start,end] of [['inverted','20/12/2026','10/12/2026'],['impossible','31/02/2026','N/A'],['text','f','g'],['incomplete','11/12','N/A']])test(`M09 form rejects ${name} without a write or losing the draft`,async()=>{
   const b=await browser();await fillNewProject(b,start,end);await b.nodes.get('form-new-project').fire('submit');
@@ -541,4 +542,76 @@ test('M07 repeated clicks and general print while loading cannot overlap individ
 });
 test('M07 print error restores normal mode and the next general print remains independent',async()=>{
   const b=await printFixture();b.failPrint(new Error('printer unavailable'));await printClick(b);assert.equal(b.prints.length,1);assert.equal(b.toast().dataset.kind,'error');printClean(b);b.failPrint(null);b.app.exportPrint();assert.equal(b.prints.length,2);assert.equal(b.prints[1].individual,false);assert.equal(b.prints[1].text.trim(),'');
+});
+
+// M02 client-side validation must block invalid classifications even before HTTP.
+for(const field of ['type','sector'])test(`M02 invalid ${field} never sends POST or PUT`,async()=>{
+  const {State,calls}=await client(()=>response(200,{version:'8'}));
+  for(const id of ['p1','new']) await assert.rejects(()=>State.saveProject({...project,id,[field]:'Outro'}),e=>e.status===400);
+  assert.equal(calls.length,0);assert.deepEqual(clone(State.findById('p1')),project);assert.equal(State.findById('new'),undefined);
+});
+
+const selectClassification=(b,field)=>{
+  const input=b.nodes.get(`drawer-project-${field}`);assert.ok(input,`classification ${field} selector is required`);return input;
+};
+const editClassification=(b,type,sector)=>{selectClassification(b,'type').value=type;selectClassification(b,'sector').value=sector;};
+const putCount=b=>b.calls.filter(m=>m==='PUT').length;
+const countRows=(b,sector,archived=false)=>b.nodes.get(`count-${sector}-${archived?'archived':'active'}`).textContent;
+const dashboardTotals=b=>b.charts.get('chart-performance-io').datasets[0].data;
+
+test('M02 all six combinations save independently, move groups, update filters and charts',async()=>{
+  const b=await browser();
+  const combinations=[['Super Rápido','Externo'],['Rápido','Externo'],['Normal','Externo'],['Normal','Interno'],['Rápido','Interno'],['Super Rápido','Interno']];
+  for(const [type,sector] of combinations){
+    const before=clone(b.state.findById('p1')),writes=putCount(b);
+    b.app.openDrawer('p1');assert.equal(selectClassification(b,'type').value,before.type);assert.equal(selectClassification(b,'sector').value,before.sector);
+    editClassification(b,type,sector);assert.equal(putCount(b),writes);assert.deepEqual(clone(b.state.findById('p1')),before);
+    await b.app._closeDrawer();assert.equal(putCount(b),writes+1);const expected={...before,type,sector};assert.deepEqual(clone(b.state.findById('p1')),expected);assert.deepEqual(b.rows.get('p1').project,expected);
+    assert.equal(b.state.activeProjects.length,1);assert.equal(b.state.archivedProjects.length,0);assert.equal(countRows(b,'internos'),sector==='Interno'?1:0);assert.equal(countRows(b,'externos'),sector==='Externo'?1:0);assert.deepEqual(dashboardTotals(b),sector==='Interno'?[1,0]:[0,1]);
+    b.nodes.get('filter-type-active').value=type==='Normal'?'Rápido':'Normal';await b.nodes.get('filter-type-active').fire('change');assert.equal(countRows(b,'internos')+countRows(b,'externos'),0);
+    b.nodes.get('filter-type-active').value=type;await b.nodes.get('filter-type-active').fire('change');assert.equal(countRows(b,'internos')+countRows(b,'externos'),1);
+    b.nodes.get('filter-type-active').value='';await b.nodes.get('filter-type-active').fire('change');
+    b.nodes.get('filter-sector-active').value=sector==='Interno'?'Externo':'Interno';await b.nodes.get('filter-sector-active').fire('change');assert.equal(countRows(b,'internos')+countRows(b,'externos'),0);
+    b.nodes.get('filter-sector-active').value='';await b.nodes.get('filter-sector-active').fire('change');
+    b.app._currentTab='graficos';b.app.render();assert.equal(b.charts.get('chart-stmgo-progress').labels.length,sector==='Interno'?1:0);assert.equal(b.charts.get('chart-lightning-semaphore').labels.length,type==='Normal'?0:1);b.app._currentTab='dashboard';b.app.render();
+    await b.app._refresh();b.app.openDrawer('p1');assert.equal(selectClassification(b,'type').value,type);assert.equal(selectClassification(b,'sector').value,sector);await b.app._closeDrawer();assert.equal(putCount(b),writes+1);
+  }
+});
+test('M02 changing one selector does not alter the other',async()=>{
+  const b=await browser();b.app.openDrawer('p1');selectClassification(b,'type').value='Rápido';await b.app._closeDrawer();assert.equal(b.state.findById('p1').sector,'Interno');
+  b.app.openDrawer('p1');selectClassification(b,'sector').value='Externo';await b.app._closeDrawer();assert.equal(b.state.findById('p1').type,'Rápido');assert.equal(b.state.findById('p1').sector,'Externo');
+});
+test('M02 reclassification of archived project preserves history and archive status',async()=>{
+  const b=await printFixture({archived:true});const previous=clone(b.state.findById('p1'));const h=clone(b.history.get('p1'));
+  editClassification(b,'Super Rápido','Externo');await b.app._closeDrawer();assert.deepEqual(clone(b.state.findById('p1')),{...previous,type:'Super Rápido',sector:'Externo'});assert.deepEqual(b.history.get('p1'),h);assert.equal(countRows(b,'internos',true),0);assert.equal(countRows(b,'externos',true),1);
+  b.app.openDrawer('p1');await settle();await printClick(b);assert.equal(b.prints.length,1);assert.match(b.prints[0].text,/Arquivado.*Externo.*Super Rápido/);assert.match(b.prints[0].text,/07\/12\/2026/);
+});
+test('M02 unsaved classifications survive interaction, response and field refresh without printing or saving them early',async()=>{
+  const b=await browser();b.app.openDrawer('p1');await settle();editClassification(b,'Super Rápido','Externo');assert.equal(b.app._hasPrintDraft(),true);
+  await b.app.toggleCheck('p1',0);await b.app.toggleConfirm('p1',0);await b.app.updateField('p1','priority','Baixa');
+  assert.equal(selectClassification(b,'type').value,'Super Rápido');assert.equal(selectClassification(b,'sector').value,'Externo');assert.equal(b.state.findById('p1').type,'Normal');assert.equal(b.state.findById('p1').sector,'Interno');assert.equal(b.app._hasPrintDraft(),true);
+  await printClick(b);assert.equal(b.prints.length,0);assert.equal(b.toast().dataset.kind,'warning');await b.app._closeDrawer();const p=b.state.findById('p1');assert.equal(p.type,'Super Rápido');assert.equal(p.sector,'Externo');assert.equal(p.priority,'Baixa');assert.equal(p.weekdayLogs[0].done,true);assert.equal(p.weekdayLogs[0].confirmed,true);
+  b.app.openDrawer('p1');await settle();await printClick(b);assert.equal(b.prints.length,1);assert.match(b.prints[0].text,/Externo.*Super Rápido/);
+});
+test('M02 new drawer session does not inherit classification draft from another project',async()=>{
+  const b=await printFixture();editClassification(b,'Super Rápido','Externo');b.app.openDrawer('p2');assert.equal(selectClassification(b,'type').value,'Normal');assert.equal(selectClassification(b,'sector').value,'Interno');assert.equal(b.app._hasPrintDraft(),false);
+});
+for(const [name,reply] of [['offline',offline],['409',()=>response(409,{error:'O projeto mudou em outra sessão.'})],['503',()=>response(503,{})],['bad acknowledgment',()=>response(200,{version:'bad'})]])test(`M02 ${name} preserves confirmed classification, group and unsaved selectors`,async()=>{
+  const b=await browser();b.app.openDrawer('p1');editClassification(b,'Rápido','Externo');const previous=clone(b.state.findById('p1'));b.failWith(reply);await b.app._closeDrawer();assert.deepEqual(clone(b.state.findById('p1')),previous);assert.equal(countRows(b,'internos'),1);assert.equal(countRows(b,'externos'),0);assert.equal(b.app._drawerProjectId,'p1');assert.equal(selectClassification(b,'type').value,'Rápido');assert.equal(selectClassification(b,'sector').value,'Externo');assert.equal(b.app._hasPrintDraft(),true);assert.equal(b.toast().dataset.kind,name==='409'?'warning':'error');
+});
+for(const old of [{type:'Legado',sector:null},{type:undefined,sector:undefined}])test(`M02 legacy fields display blank without overwriting until corrected: ${JSON.stringify(old)}`,async()=>{
+  const b=await legacyBrowser(old);b.app.openDrawer('p1');assert.equal(selectClassification(b,'type').value,'');assert.equal(selectClassification(b,'sector').value,'');assert.equal(b.app._hasPrintDraft(),false);b.nodes.get('drawer-current-stage').value='Execução';await b.app._closeDrawer();assert.equal(b.state.findById('p1').type,old.type);assert.equal(b.state.findById('p1').sector,old.sector);assert.equal(b.state.findById('p1').stage,'Execução');
+  b.app.openDrawer('p1');editClassification(b,'Rápido','Externo');await b.app._closeDrawer();assert.equal(b.state.findById('p1').type,'Rápido');assert.equal(b.state.findById('p1').sector,'Externo');
+});
+test('M02 invalid selector change is blocked before network and draft remains open',async()=>{
+  const b=await browser();b.app.openDrawer('p1');editClassification(b,'Outro','Externo');await b.app._closeDrawer();assert.equal(putCount(b),0);assert.equal(b.app._drawerProjectId,'p1');assert.equal(b.toast().dataset.kind,'error');assert.deepEqual(clone(b.state.findById('p1')),project);
+});
+test('M02 classification-only edit preserves unrelated legacy values exactly',async()=>{
+  const b=await legacyBrowser({responsibleName:'Ana Teste',responsibleInitials:'LEG',responsibleRole:null,stage:null,impediments:null,sharepointLink:null,percent:100,status:'Parado'});const previous=clone(b.state.findById('p1'));b.app.openDrawer('p1');editClassification(b,'Rápido','Externo');await b.app._closeDrawer();assert.deepEqual(clone(b.state.findById('p1')),{...previous,type:'Rápido',sector:'Externo'});
+});
+test('M02 selectors are disabled during close-save and project moves only after confirmation',async()=>{
+  const b=await browser();b.app.openDrawer('p1');editClassification(b,'Super Rápido','Externo');let resolve;
+  b.failWith(()=>new Promise(r=>{resolve=r;}));const saving=b.app._closeDrawer();await settle();assert.equal(typeof resolve,'function');assert.equal(selectClassification(b,'type').disabled,true);assert.equal(selectClassification(b,'sector').disabled,true);assert.equal(countRows(b,'internos'),1);assert.equal(b.state.findById('p1').type,'Normal');
+  const changed={...clone(project),type:'Super Rápido',sector:'Externo'};b.rows.set('p1',{project:changed,version:'8'});resolve(response(200,{version:'8'}));await saving;
+  assert.equal(b.app._drawerProjectId,null);assert.equal(countRows(b,'externos'),1);assert.equal(selectClassification(b,'type').disabled,false);assert.equal(selectClassification(b,'sector').disabled,false);assert.deepEqual(clone(b.state.findById('p1')),changed);
 });

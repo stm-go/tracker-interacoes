@@ -4,7 +4,13 @@ import { db } from './db.js';
 import { State } from './state.js';
 import { collectProjectHistory, renderProjectReport } from './project-print.js';
 import { parseCalendarDate } from '../server/project-dates.mjs';
+import { PROJECT_TYPES, PROJECT_SECTORS } from '../server/project-classification.mjs';
 import { businessDate, weekPeriod } from '../server/week-calendar.mjs';
+
+const classificationFields = [
+    ['project-type', 'type', PROJECT_TYPES],
+    ['project-sector', 'sector', PROJECT_SECTORS],
+];
 
 function displayDay(iso) { return iso.split('-').reverse().join('/'); }
 function businessMonday(today = businessDate(), lastCompleted = false) {
@@ -264,7 +270,7 @@ window.App = {
     return; let i = structuredClone(r); if (i.weekdayLogs[t].done = !i.weekdayLogs[t].done, i.weekdayLogs[t].done || (i.weekdayLogs[t].confirmed = !1), !await this._write(() => State.saveProject(i))) {
     this.render();
     return;
-} this.render(), this._drawerProjectId === e && this._fillDrawer(i); },
+} this.render(), this._drawerProjectId === e && this._fillDrawer(i, true); },
     async toggleConfirm(e, t) { let r = State.findById(e); if (!r)
     return; let i = structuredClone(r); if (!i.weekdayLogs[t].done) {
     this._toast(`Marque a interação antes de confirmar a resposta!`, `warning`);
@@ -272,12 +278,12 @@ window.App = {
 } if (i.weekdayLogs[t].confirmed = !i.weekdayLogs[t].confirmed, !await this._write(() => State.saveProject(i))) {
     this.render();
     return;
-} this.render(), this._drawerProjectId === e && this._fillDrawer(i), i.weekdayLogs[t].confirmed && this._toast(`Resposta confirmada para "${i.name}" na ${i.weekdayLogs[t].day}!`, `success`); },
+} this.render(), this._drawerProjectId === e && this._fillDrawer(i, true), i.weekdayLogs[t].confirmed && this._toast(`Resposta confirmada para "${i.name}" na ${i.weekdayLogs[t].day}!`, `success`); },
     async updateField(e, t, r) { let i = State.findById(e); if (!i)
     return; let a = structuredClone(i); if (t === `percent` ? (a.percent = parseInt(r), a.percent === 100 && (a.status = `Concluído`)) : a[t] = r, !await this._write(() => State.saveProject(a))) {
     this.render();
     return;
-} this.render(), this._drawerProjectId === e && this._fillDrawer(a); },
+} this.render(), this._drawerProjectId === e && this._fillDrawer(a, true); },
     async setArchived(id, archived) {
         const previous = State.findById(id);
         if (!previous || typeof archived !== 'boolean' || previous.isArchived === archived) return;
@@ -380,8 +386,9 @@ window.App = {
         window.print();
     },
     _printDrawerFields() {
-        return ['responsible-name','responsible-role','start-date','end-date','current-stage',
-            'impediments','status','sharepoint-link','progress-slider'].map(name=>String(document.getElementById(`drawer-${name}`).value));
+        return Object.fromEntries(['responsible-name','responsible-role','start-date','end-date','current-stage',
+            'impediments','status','sharepoint-link','progress-slider','project-type','project-sector']
+            .map(name=>[name,String(document.getElementById(`drawer-${name}`).value)]));
     },
     _hasPrintDraft() {
         return !equivalentJson(this._printDrawerFields(),this._printDrawerBaseline);
@@ -495,27 +502,62 @@ window.App = {
         more.disabled = state.loading;
         more.textContent = state.error ? 'Tentar novamente' : 'Carregar semanas anteriores';
     },
-    _fillDrawer(e) { document.getElementById(`drawer-project-title`).textContent = e.name, document.getElementById(`drawer-start-date`).value = e.start || ``, document.getElementById(`drawer-end-date`).value = e.end || ``, document.getElementById(`drawer-responsible-name`).value = e.responsibleName || ``, document.getElementById(`drawer-responsible-role`).value = e.responsibleRole || ``, document.getElementById(`drawer-responsible-avatar`).textContent = e.responsibleInitials || `--`, document.getElementById(`drawer-current-stage`).value = e.stage || ``, document.getElementById(`drawer-impediments`).value = e.impediments || ``, document.getElementById(`drawer-status`).value = e.status || `Em Andamento`, document.getElementById(`drawer-sharepoint-link`).value = e.sharepointLink || ``; let t = document.getElementById(`drawer-impediments`); t.style.height = `auto`, t.scrollHeight > 50 && (t.style.height = t.scrollHeight + `px`); let n = e.percent || 0; document.getElementById(`drawer-completion-percent`).textContent = `${n}%`, document.getElementById(`drawer-progress-slider`).value = n, document.getElementById(`drawer-progress-value`).textContent = `${n}%`; let r = 2 * Math.PI * 55, i = document.getElementById(`drawer-donut-ring`); i.style.strokeDasharray = `${r} ${r}`, i.style.strokeDashoffset = r - n / 100 * r, i.style.stroke = getProjectColor(e); let a = e.weekdayLogs.filter(e => e.done).length; document.getElementById(`drawer-current-week-value`).textContent = `Realizadas: ${a} de 5`, document.getElementById(`drawer-previous-week-value`).textContent = `Realizadas: ${e.previousWeekInteractions || `0/5`}`; let o = document.getElementById(`drawer-weekday-list`); o.innerHTML = ``, e.weekdayLogs.forEach((t, n) => { let r = document.createElement(`li`); r.className = `weekday-item`, r.innerHTML = `<span class="day-label">${t.day}</span><span class="day-status${t.done ? ` interacted` : ``}">${t.done ? `Interação realizada` : `Sem interação`}</span>`, r.addEventListener(`click`, () => App.toggleCheck(e.id, n)), o.appendChild(r); }); let s = document.getElementById(`drawer-status-badges`), c = ``; e.status === `Concluído` ? c += `<span class="badge badge-success">Concluído</span>` : e.status === `Parado` ? c += `<span class="badge badge-danger">Parado</span>` : c += `<span class="badge badge-warning">Em Andamento</span>`, c += e.sector === `Externo` ? `<span class="badge badge-purple">Externo</span>` : `<span class="badge badge-gray">Interno</span>`, c += e.type === `Normal` ? `` : `<span class="badge badge-gray">${e.type}</span>`, s.innerHTML = c; this._printDrawerBaseline = this._printDrawerFields(); },
+    _fillDrawer(e, preserveClassification = false) {
+        // Interaction/response writes refresh this drawer, but must not consume
+        // a classification draft or make it look confirmed to the print guard.
+        const pending = new Map();
+        for (const [name, field, allowed] of classificationFields) {
+            const select = document.getElementById(`drawer-${name}`);
+            if (preserveClassification && this._printDrawerBaseline && select.value !== this._printDrawerBaseline[name]) {
+                pending.set(name, select.value);
+            }
+            select.value = allowed.includes(e[field]) ? e[field] : '';
+        }
+        document.getElementById(`drawer-project-title`).textContent = e.name, document.getElementById(`drawer-start-date`).value = e.start || ``, document.getElementById(`drawer-end-date`).value = e.end || ``, document.getElementById(`drawer-responsible-name`).value = e.responsibleName || ``, document.getElementById(`drawer-responsible-role`).value = e.responsibleRole || ``, document.getElementById(`drawer-responsible-avatar`).textContent = e.responsibleInitials || `--`, document.getElementById(`drawer-current-stage`).value = e.stage || ``, document.getElementById(`drawer-impediments`).value = e.impediments || ``, document.getElementById(`drawer-status`).value = e.status || `Em Andamento`, document.getElementById(`drawer-sharepoint-link`).value = e.sharepointLink || ``; let t = document.getElementById(`drawer-impediments`); t.style.height = `auto`, t.scrollHeight > 50 && (t.style.height = t.scrollHeight + `px`); let n = e.percent || 0; document.getElementById(`drawer-completion-percent`).textContent = `${n}%`, document.getElementById(`drawer-progress-slider`).value = n, document.getElementById(`drawer-progress-value`).textContent = `${n}%`; let r = 2 * Math.PI * 55, i = document.getElementById(`drawer-donut-ring`); i.style.strokeDasharray = `${r} ${r}`, i.style.strokeDashoffset = r - n / 100 * r, i.style.stroke = getProjectColor(e); let a = e.weekdayLogs.filter(e => e.done).length; document.getElementById(`drawer-current-week-value`).textContent = `Realizadas: ${a} de 5`, document.getElementById(`drawer-previous-week-value`).textContent = `Realizadas: ${e.previousWeekInteractions || `0/5`}`; let o = document.getElementById(`drawer-weekday-list`); o.innerHTML = ``, e.weekdayLogs.forEach((t, n) => { let r = document.createElement(`li`); r.className = `weekday-item`, r.innerHTML = `<span class="day-label">${t.day}</span><span class="day-status${t.done ? ` interacted` : ``}">${t.done ? `Interação realizada` : `Sem interação`}</span>`, r.addEventListener(`click`, () => App.toggleCheck(e.id, n)), o.appendChild(r); }); let s = document.getElementById(`drawer-status-badges`), c = ``; e.status === `Concluído` ? c += `<span class="badge badge-success">Concluído</span>` : e.status === `Parado` ? c += `<span class="badge badge-danger">Parado</span>` : c += `<span class="badge badge-warning">Em Andamento</span>`, c += e.sector === `Externo` ? `<span class="badge badge-purple">Externo</span>` : e.sector === `Interno` ? `<span class="badge badge-gray">Interno</span>` : `<span class="badge badge-gray">Classificação não informada</span>`, c += e.type === `Normal` ? `` : `<span class="badge badge-gray">${PROJECT_TYPES.includes(e.type) ? e.type : 'Tipo não informado'}</span>`, s.innerHTML = c;
+        this._printDrawerBaseline = this._printDrawerFields();
+        for (const [name, value] of pending) document.getElementById(`drawer-${name}`).value = value;
+    },
     async _closeDrawer() {
         const id = this._drawerProjectId;
         if (!id) return;
+        if (this._writing) {
+            this._toast('Aguarde a gravação em andamento e tente novamente.', 'warning');
+            return;
+        }
         const previous = State.findById(id);
         if (previous) {
             const project = structuredClone(previous);
             const value = name => document.getElementById(`drawer-${name}`).value;
-            project.responsibleName = value('responsible-name');
-            project.responsibleRole = value('responsible-role');
-            project.responsibleInitials = initials(project.responsibleName);
-            // Keep the exact old value if the displayed date was not edited.
-            if (value('start-date') !== (previous.start || '')) project.start = value('start-date');
-            if (value('end-date') !== (previous.end || '')) project.end = value('end-date');
-            project.stage = value('current-stage');
-            project.impediments = value('impediments');
-            project.status = value('status');
-            project.sharepointLink = value('sharepoint-link');
-            project.percent = parseInt(value('progress-slider')) || 0;
-            if (project.percent === 100) project.status = 'Concluído';
-            if (JSON.stringify(project) !== JSON.stringify(previous) && !await this._write(() => State.saveProject(project))) return;
+            const changed = name => String(value(name)) !== this._printDrawerBaseline[name];
+            for (const [name, field] of classificationFields) {
+                // Unchanged placeholders also preserve unknown or missing legacy values.
+                if (changed(name)) project[field] = value(name);
+            }
+            // Compare the displayed baseline, not normalized defaults in the form.
+            // A classification-only edit must preserve every other stored field.
+            if (changed('responsible-name')) {
+                project.responsibleName = value('responsible-name');
+                project.responsibleInitials = initials(project.responsibleName);
+            }
+            for (const [name, field] of [['responsible-role','responsibleRole'],['start-date','start'],
+                ['end-date','end'],['current-stage','stage'],['impediments','impediments'],
+                ['status','status'],['sharepoint-link','sharepointLink']]) {
+                if (changed(name)) project[field] = value(name);
+            }
+            if (changed('progress-slider')) project.percent = parseInt(value('progress-slider')) || 0;
+            if (project.percent === 100 && (changed('progress-slider') || changed('status'))) project.status = 'Concluído';
+            if (!equivalentJson(project, previous)) {
+                const selects = classificationFields.map(([name])=>document.getElementById(`drawer-${name}`));
+                selects.forEach(select=>{select.disabled = true;});
+                const session = this._historyState;
+                try {
+                    if (!await this._write(() => State.saveProject(project))) return;
+                } finally {
+                    selects.forEach(select=>{select.disabled = false;});
+                }
+                // Do not close a different drawer if the user changed sessions.
+                if (this._drawerProjectId !== id || this._historyState !== session) { this.render(); return; }
+            }
         }
         this._drawerProjectId = null;
         this._historyState = null;

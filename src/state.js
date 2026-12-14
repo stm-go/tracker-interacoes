@@ -1,6 +1,7 @@
 // Estado versionado recuperado do build publicado em 04/12/2026.
 import { db } from './db.js';
 import { projectDateError } from '../server/project-dates.mjs';
+import { projectClassificationError } from '../server/project-classification.mjs';
 
 export const State = {
     activeProjects: [],
@@ -38,7 +39,8 @@ export const State = {
 
     async saveProject(project) {
         const version = this.versions.get(project.id);
-        const error = projectDateError(project, version ? this.findById(project.id) : null);
+        const previous = version ? this.findById(project.id) : null;
+        const error = projectDateError(project, previous) || projectClassificationError(project, previous);
         if (error) throw Object.assign(new Error(error), { status: 400 });
         const result = version ? await db.updateProject(project, version) : await db.createProject(project);
         this.put(project, result.version);

@@ -62,6 +62,35 @@ try {
   // Delete a synthetic project only, verifying its cascade and preserved global closures.
   const c=(await list()).find(r=>r.project.id==='c');const beforeDelete=await counts();await call('DELETE','/api/projects',{id:'c',version:c.version},200);await call('GET','/api/projects/history?id=c',undefined,404);const afterDelete=await counts();assert.equal(afterDelete.weeks,beforeDelete.weeks);assert.equal(afterDelete.snapshots,beforeDelete.snapshots-1);ok('fixture-only deletion cascades history; global closure persists');
   console.log('M04 BACKEND REAL API POSTGRESQL VALIDADO');
+  // M02: the same disposable API and PostgreSQL exercise the real write boundary.
+  const originalHistory=await hist('a');const originalCounts=await counts();
+  let selected=(await list()).find(r=>r.project.id==='a');
+  const unrelated=selected.project;
+  for(const type of ['Normal','Rápido','Super Rápido'])for(const sector of ['Interno','Externo']){
+    const fixture=make('m02-'+type+'-'+sector,{type,sector});
+    await call('POST','/api/projects',fixture,201);
+    assert.deepEqual((await list()).find(r=>r.project.id===fixture.id).project,fixture);
+    const changed={...unrelated,type,sector};
+    await call('PUT','/api/projects',{project:changed,version:selected.version},200);
+    selected=(await list()).find(r=>r.project.id==='a');assert.deepEqual(selected.project,changed);
+    assert.deepEqual(await hist('a'),originalHistory);
+  }
+  const beforeInvalid=await list();
+  for(const field of ['type','sector'])for(const value of ['Outro','',null,undefined]){
+    await call('POST','/api/projects',make('m02-invalid',{[field]:value}),400);
+    await call('PUT','/api/projects',{project:{...selected.project,[field]:value},version:selected.version},400);
+  }
+  await call('PUT','/api/projects',{project:{...selected.project,type:'Outro'},version:'0'},409);
+  assert.deepEqual(await list(),beforeInvalid);assert.deepEqual(await hist('a'),originalHistory);
+  const archived={...selected.project,isArchived:true};
+  await call('PUT','/api/projects',{project:archived,version:selected.version},200);
+  selected=(await list()).find(r=>r.project.id==='a');
+  const reclassified={...archived,type:'Rápido',sector:'Interno'};
+  await call('PUT','/api/projects',{project:reclassified,version:selected.version},200);
+  assert.deepEqual((await list()).find(r=>r.project.id==='a').project,reclassified);
+  assert.deepEqual(await hist('a'),originalHistory);assert.deepEqual(await counts(),originalCounts);
+  ok('M02 six exact combinations, HTTP 400/409, archived status and historical snapshots preserved');
+  console.log('M02 API REAL POSTGRESQL VALIDADA');
 }finally{
   if(child&&child.exitCode===null){child.kill('SIGTERM');await Promise.race([new Promise(resolve=>child.once('exit',resolve)),delay(2000)]);}
   await admin.end();

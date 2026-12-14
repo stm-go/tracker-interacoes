@@ -1,7 +1,8 @@
 import { projectDateError } from './project-dates.mjs';
+import { projectClassificationError } from './project-classification.mjs';
 
-function validateDates(project, previous = null) {
-    const message = projectDateError(project, previous);
+function validateProject(project, previous = null) {
+    const message = projectDateError(project, previous) || projectClassificationError(project, previous);
     if (message) throw Object.assign(new Error(message), { status: 400 });
 }
 
@@ -13,7 +14,7 @@ export function projectsRepository(pool) {
             [project.id, version]
         );
         if (!current.rows.length) return null;
-        validateDates(project, current.rows[0].project);
+        validateProject(project, current.rows[0].project);
         // The original conditional UPDATE still rejects a concurrent change after SELECT.
         const result = await queryable.query(
             `UPDATE public.projects SET metadata = $2
@@ -33,7 +34,7 @@ export function projectsRepository(pool) {
         },
 
         async create(project) {
-            validateDates(project);
+            validateProject(project);
             const result = await pool.query(
                 `INSERT INTO public.projects (id, metadata) VALUES ($1, $2)
                  ON CONFLICT (id) DO NOTHING RETURNING xmin::text AS version`,
