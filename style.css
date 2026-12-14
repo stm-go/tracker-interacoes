@@ -590,22 +590,31 @@ body {
 .donut-percent { font-size: 2.1rem; font-weight: 700; }
 .donut-sub { font-size: .65rem; font-weight: 600; text-transform: uppercase; color: var(--color-text-muted); letter-spacing: .05em; }
 
-.interaction-cards-row { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 16px; }
-.interaction-mini-card { border-radius: var(--radius-lg); padding: 14px; display: flex; flex-direction: column; gap: 5px; border: 1px solid transparent; }
-.interaction-mini-card.current-week  { background: var(--color-primary-light); border-color: #dbeafe; }
-.interaction-mini-card.previous-week { background: #f8fafc; border-color: var(--color-border); }
-.mini-label { font-size: .72rem; color: var(--color-text-muted); }
-.mini-value { font-size: 1.4rem; font-weight: 500; color: var(--color-primary); }
-.interaction-mini-card.previous-week .mini-value { color: var(--color-text-muted); }
-
-.weekday-list-title { font-size: .72rem; color: var(--color-text-muted); margin-bottom: 8px; }
-.weekday-list { list-style: none; }
-.weekday-item { display: flex; justify-content: space-between; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--color-border-light); font-size: .8rem; cursor: pointer; transition: var(--transition-fast); }
-.weekday-item:hover { background: #f8faff; padding-left: 4px; }
-.weekday-item:last-child { border-bottom: none; }
-.day-label { font-weight: 600; }
-.day-status { color: var(--color-text-light); }
-.day-status.interacted { color: var(--color-success); font-weight: 500; }
+.interaction-cards-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; margin-bottom: 16px; }
+.interaction-mini-card { min-width: 0; border-radius: var(--radius-lg); padding: 14px; display: flex; flex-direction: column; gap: 10px; border: 1px solid var(--color-border); }
+.interaction-mini-card.current-week { background: #fff; border-color: #dbeafe; }
+.interaction-mini-card.previous-week { background: #f8fafc; }
+.interaction-mini-card .week-card-heading { display: flex; justify-content: space-between; align-items: baseline; gap: 6px 12px; flex-wrap: wrap; }
+.interaction-mini-card h4 { margin: 0; font-size: .88rem; color: var(--color-text-main); }
+.interaction-mini-card .week-card-state { color: var(--color-text-muted); font-size: .7rem; }
+.interaction-mini-card .week-card-note, .interaction-mini-card .weekday-list-title { color: var(--color-text-muted); font-size: .72rem; line-height: 1.45; overflow-wrap: anywhere; }
+.interaction-mini-card .week-card-note:empty { display: none; }
+.interaction-mini-card .week-card-totals { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--color-border-light); }
+.interaction-mini-card .week-card-totals > div { display: flex; flex-direction: column; gap: 3px; }
+.interaction-mini-card .mini-label { font-size: .72rem; color: var(--color-text-muted); }
+.interaction-mini-card .mini-value { font-size: 1.35rem; font-weight: 600; color: var(--color-primary); }
+.interaction-mini-card.previous-week .mini-value { color: var(--color-text-main); }
+.interaction-mini-card .weekday-list { list-style: none; padding: 0; margin: 0; }
+.interaction-mini-card .weekday-item { border-bottom: 1px solid var(--color-border-light); }
+.interaction-mini-card .weekday-item:last-child { border-bottom: none; }
+.interaction-mini-card .week-day-row { display: flex; width: 100%; justify-content: space-between; align-items: baseline; gap: 6px 12px; flex-wrap: wrap; text-align: left; font: inherit; font-size: .8rem; color: inherit; background: transparent; border: 0; padding: 9px 4px; }
+.interaction-mini-card button.week-day-row { cursor: pointer; border-radius: 4px; }
+.interaction-mini-card button.week-day-row:hover { background: var(--color-primary-light); }
+.interaction-mini-card button.week-day-row:focus-visible { outline: 2px solid var(--color-primary); outline-offset: -2px; }
+.interaction-mini-card .day-label { font-weight: 600; }
+.interaction-mini-card .day-status { color: var(--color-text-muted); overflow-wrap: anywhere; }
+.interaction-mini-card .day-status.interacted { color: var(--color-primary); font-weight: 500; }
+.interaction-mini-card .day-status.responded { color: var(--color-success); font-weight: 600; }
 
 .input-group { width: 100%; }
 .input-group input, .input-group textarea, .input-group select {

@@ -497,17 +497,33 @@
             <section class="drawer-section">
                 <h3>RESUMO DE INTERAÇÕES</h3>
                 <div class="interaction-cards-row">
-                    <div class="interaction-mini-card current-week">
-                        <span class="mini-label">Semana Atual</span>
-                        <span class="mini-value" id="drawer-current-week-value">0/5</span>
-                    </div>
-                    <div class="interaction-mini-card previous-week">
-                        <span class="mini-label">Semana Anterior</span>
-                        <span class="mini-value" id="drawer-previous-week-value">0/5</span>
-                    </div>
+                    <article class="interaction-mini-card current-week" aria-labelledby="drawer-current-week-title">
+                        <div class="week-card-heading">
+                            <h4 id="drawer-current-week-title">Semana atual</h4>
+                            <span class="week-card-state">Em aberto</span>
+                        </div>
+                        <p class="week-card-note">Período confirmado no encerramento da semana.</p>
+                        <div class="week-card-totals" aria-live="polite">
+                            <div><span class="mini-label">Interações realizadas</span><strong class="mini-value" id="drawer-current-week-value">—</strong></div>
+                            <div><span class="mini-label">Respostas recebidas</span><strong class="mini-value" id="drawer-current-week-responses">—</strong></div>
+                        </div>
+                        <p class="weekday-list-title">Clique no dia para marcar ou desmarcar a interação. Confirme respostas na tabela de projetos.</p>
+                        <ul class="weekday-list" id="drawer-weekday-list"></ul>
+                    </article>
+                    <article class="interaction-mini-card previous-week" aria-labelledby="drawer-previous-week-title">
+                        <div class="week-card-heading">
+                            <h4 id="drawer-previous-week-title">Semana anterior</h4>
+                            <span class="week-card-state">Somente consulta</span>
+                        </div>
+                        <p class="week-card-note" id="drawer-previous-week-period"></p>
+                        <div class="week-card-totals" aria-live="polite">
+                            <div><span class="mini-label">Interações realizadas</span><strong class="mini-value" id="drawer-previous-week-value">—</strong></div>
+                            <div><span class="mini-label">Respostas recebidas</span><strong class="mini-value" id="drawer-previous-week-responses">—</strong></div>
+                        </div>
+                        <p class="week-card-note" id="drawer-previous-week-status" role="status"></p>
+                        <ul class="weekday-list" id="drawer-previous-weekday-list"></ul>
+                    </article>
                 </div>
-                <p class="weekday-list-title">Dias com Interação (Semana Atual):</p>
-                <ul class="weekday-list" id="drawer-weekday-list"></ul>
             </section>
             <section class="drawer-section" aria-labelledby="drawer-history-title">
                 <h3 id="drawer-history-title">HISTÓRICO SEMANAL</h3>

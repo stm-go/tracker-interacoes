@@ -104,7 +104,7 @@ test('PATCH: complete version list may arrive in a different order',async()=>{
 });
 
 // Keep the app, its state and rendering code real; simulate only browser/HTTP boundaries.
-async function browser(initialReply) {
+async function browser(initialReply, now) {
   const nodes = new Map(), timers = new Map(), calls = [];
   let timerId=0, nextId=0, nextResponse, nextHistory, revision=7, confirmed=true;
   const weekCalls=[], historyCalls=[], history=new Map(), prints=[], charts=new Map();
@@ -120,11 +120,12 @@ async function browser(initialReply) {
   for (const [,id] of fs.readFileSync(path.join(root,'index.html'),'utf8').matchAll(/\bid="([^"]+)"/g)) nodes.set(id,node(id));
   const bodyNode=node('body');
   bodyNode.appendChild=n=>nodes.set(n.id,n);
-  const document={hidden:false,createElement:()=>node(),getElementById:id=>nodes.get(id)??null,querySelectorAll:()=>[],addEventListener(){},body:bodyNode};
+  const document={hidden:false,createElement:tag=>Object.assign(node(),{tagName:tag.toUpperCase()}),getElementById:id=>nodes.get(id)??null,querySelectorAll:()=>[],addEventListener(){},body:bodyNode};
   const captureText=n=>n?[n.textContent,...n.children.map(captureText)].join(' '):'';
   const captureMarkup=n=>n?[n.innerHTML,...n.children.map(captureMarkup)].join(' '):'';
   nextResponse=initialReply;
-  const {context,modules}=await loadModules({document,console,structuredClone,URLSearchParams,print(){const report=nodes.get('project-print-report');prints.push({individual:bodyNode.classList.contains('printing-project'),text:captureText(report),markup:captureMarkup(report)});if(printError)throw printError;},confirm:()=>confirmed,crypto:{randomUUID:()=>`test-${++nextId}`},setTimeout(fn,delay){timers.set(++timerId,{fn,delay});return timerId;},clearTimeout(id){timers.delete(id);},setInterval(){},lucide:{createIcons(){}},Chart:class{constructor(el,config){charts.set(el.id,JSON.parse(JSON.stringify(config.data)));}destroy(){}},fetch:async(url,opts)=>{
+  const clock = now ? {Date:class extends Date {constructor(...args){super(...(args.length?args:[now]));}static now(){return new Date(now).getTime();}}} : {};
+  const {context,modules}=await loadModules({...clock,document,console,structuredClone,URLSearchParams,print(){const report=nodes.get('project-print-report');prints.push({individual:bodyNode.classList.contains('printing-project'),text:captureText(report),markup:captureMarkup(report)});if(printError)throw printError;},confirm:()=>confirmed,crypto:{randomUUID:()=>`test-${++nextId}`},setTimeout(fn,delay){timers.set(++timerId,{fn,delay});return timerId;},clearTimeout(id){timers.delete(id);},setInterval(){},lucide:{createIcons(){}},Chart:class{constructor(el,config){charts.set(el.id,JSON.parse(JSON.stringify(config.data)));}destroy(){}},fetch:async(url,opts)=>{
     const method=opts.method, body=opts.body?JSON.parse(opts.body):undefined;
     if(url.startsWith('/api/projects/history?')){
       assert.equal(method,'GET');historyCalls.push(url);
@@ -614,4 +615,65 @@ test('M02 selectors are disabled during close-save and project moves only after 
   b.failWith(()=>new Promise(r=>{resolve=r;}));const saving=b.app._closeDrawer();await settle();assert.equal(typeof resolve,'function');assert.equal(selectClassification(b,'type').disabled,true);assert.equal(selectClassification(b,'sector').disabled,true);assert.equal(countRows(b,'internos'),1);assert.equal(b.state.findById('p1').type,'Normal');
   const changed={...clone(project),type:'Super Rápido',sector:'Externo'};b.rows.set('p1',{project:changed,version:'8'});resolve(response(200,{version:'8'}));await saving;
   assert.equal(b.app._drawerProjectId,null);assert.equal(countRows(b,'externos'),1);assert.equal(selectClassification(b,'type').disabled,false);assert.equal(selectClassification(b,'sector').disabled,false);assert.deepEqual(clone(b.state.findById('p1')),changed);
+});
+
+// M03: both cards represent confirmed data; browser/API boundaries are simulated.
+const m03Now='2026-12-14T12:00:00Z';
+const m03Text=node=>[node?.textContent||'',...(node?.children||[]).map(m03Text)].join(' ');
+const m03Card=(b,which)=>({interactions:b.nodes.get(`drawer-${which}-week-value`)?.textContent,responses:b.nodes.get(`drawer-${which}-week-responses`)?.textContent});
+const m03Previous=b=>({title:b.nodes.get('drawer-previous-week-title')?.textContent,period:b.nodes.get('drawer-previous-week-period')?.textContent,...m03Card(b,'previous'),status:b.nodes.get('drawer-previous-week-status')?.textContent,days:m03Text(b.nodes.get('drawer-previous-weekday-list'))});
+const m03Buttons=node=>[...(node?.tagName==='BUTTON'?[node]:[]),...(node?.children||[]).flatMap(m03Buttons)];
+const m03DayButtons=b=>m03Buttons(b.nodes.get('drawer-weekday-list'));
+async function m03Fixture({entry=historyEntry(),archived=false,empty=false,legacy='2/5',logs=historyEntry().weekdayLogs}={}) {
+  const b=await browser(undefined,m03Now);
+  const p={...clone(project),isArchived:archived,weekdayLogs:clone(logs)};
+  b.rows.set('p1',{project:p,version:'20'}); await b.app._refresh();
+  b.history.set('p1',historyPage(empty?[]:[entry],legacy));b.app.openDrawer('p1');await settle();return b;
+}
+test('M03 cards distinguish current days and latest immutable snapshot',async()=>{
+  const b=await m03Fixture(); assert.deepEqual(m03Card(b,'current'),{interactions:'2/5',responses:'1'});
+  const previous=m03Previous(b); assert.equal(previous.title,'Semana anterior');assert.equal(previous.period,'07/12/2026 a 11/12/2026');assert.equal(previous.interactions,'2/5');assert.equal(previous.responses,'1');
+  for(const list of ['drawer-weekday-list','drawer-previous-weekday-list']){const text=m03Text(b.nodes.get(list));assert.match(text,/SEG.*Resposta recebida.*TER.*Interação realizada.*QUA.*Sem interação/);}
+  assert.equal(m03DayButtons(b).length,5);assert.equal(m03Buttons(b.nodes.get('drawer-previous-weekday-list')).length,0);assert.equal(putCount(b),0);assert.equal(b.historyCalls.length,1);
+  await m03DayButtons(b)[2].fire('click');assert.deepEqual(m03Card(b,'current'),{interactions:'3/5',responses:'1'});assert.equal(b.state.findById('p1').weekdayLogs[2].done,true);assert.deepEqual(m03Previous(b),previous);
+  await b.app.toggleConfirm('p1',2);assert.deepEqual(m03Card(b,'current'),{interactions:'3/5',responses:'2'});await m03DayButtons(b)[2].fire('click');assert.deepEqual(m03Card(b,'current'),{interactions:'2/5',responses:'1'});assert.deepEqual(m03Previous(b),previous);assert.equal(b.historyCalls.length,1);
+});
+for(const [name,reply] of [['offline',offline],['503',()=>response(503,{})],['409',()=>response(409,{error:'Conflito'})]])test(`M03 ${name} preserves both confirmed summaries`,async()=>{
+  const b=await m03Fixture();const before=m03Previous(b);b.failWith(reply);await m03DayButtons(b)[2].fire('click');assert.deepEqual(m03Card(b,'current'),{interactions:'2/5',responses:'1'});assert.deepEqual(m03Previous(b),before);assert.equal(b.state.findById('p1').weekdayLogs[2].done,false);
+});
+test('M03 all pending form fields survive a confirmed interaction, response and external field refresh',async()=>{
+  const b=await m03Fixture();const draft={'responsible-name':'Nome pendente','responsible-role':'Cargo pendente','start-date':'02/12/2026','end-date':'29/12/2026','current-stage':'Etapa pendente','impediments':'Impedimento pendente','status':'Parado','sharepoint-link':'https://example.invalid/pendente','progress-slider':'73','project-type':'Super Rápido','project-sector':'Externo'};
+  for(const [key,value] of Object.entries(draft))b.nodes.get(`drawer-${key}`).value=value;
+  await b.app.toggleCheck('p1',2);await b.app.toggleConfirm('p1',2);await b.app.updateField('p1','priority','Baixa');
+  for(const [key,value] of Object.entries(draft))assert.equal(String(b.nodes.get(`drawer-${key}`).value),value,key);
+  assert.equal(b.nodes.get('drawer-progress-value').textContent,'73%');assert.equal(b.nodes.get('drawer-completion-percent').textContent,'73%');assert.equal(b.app._hasPrintDraft(),true);assert.equal(b.state.findById('p1').stage,'Planejamento');assert.equal(b.state.findById('p1').percent,40);assert.equal(b.state.findById('p1').type,'Normal');
+  await printClick(b);assert.equal(b.prints.length,0);await b.app._closeDrawer();assert.equal(b.state.findById('p1').percent,73);assert.equal(b.state.findById('p1').stage,'Etapa pendente');assert.equal(b.state.findById('p1').weekdayLogs[2].confirmed,true);
+});
+test('M03 different drawer sessions do not inherit pending stage, percent or classification',async()=>{
+  const b=await m03Fixture();b.nodes.get('drawer-current-stage').value='Rascunho';b.nodes.get('drawer-progress-slider').value='88';editClassification(b,'Super Rápido','Externo');await b.app.toggleCheck('p1',2);
+  await b.app._closeDrawer();b.rows.set('p2',{project:{...clone(project),id:'p2'},version:'22'});await b.app._refresh();b.app.openDrawer('p2');await settle();assert.equal(b.nodes.get('drawer-current-stage').value,'Planejamento');assert.equal(String(b.nodes.get('drawer-progress-slider').value),'40');assert.equal(selectClassification(b,'type').value,'Normal');assert.equal(b.app._hasPrintDraft(),false);
+});
+test('M03 loading and failed first page never show invented previous totals; retry confirms them',async()=>{
+  const b=await browser(undefined,m03Now);let resolve;b.failHistory(()=>new Promise(r=>{resolve=r;}));b.app.openDrawer('p1');assert.match(m03Previous(b).status,/carregando/i);assert.equal(m03Previous(b).interactions,'—');assert.equal(m03Previous(b).responses,'—');assert.equal(m03Previous(b).period,'');assert.equal(m03Previous(b).days,'');
+  resolve(response(503,{}));await settle();assert.match(m03Previous(b).status,/não foi possível/i);assert.equal(m03Previous(b).interactions,'—');assert.equal(b.nodes.get('btn-history-more').hidden,false);
+  b.history.set('p1',historyPage([historyEntry()]));await b.nodes.get('btn-history-more').fire('click');assert.equal(m03Previous(b).interactions,'2/5');assert.equal(m03Previous(b).status,'');
+});
+for(const legacy of [null,'0/5','2/5'])test(`M03 empty history and legacy ${legacy} are not dated zero snapshots`,async()=>{
+  const b=await m03Fixture({empty:true,legacy});const previous=m03Previous(b);assert.equal(previous.interactions,'—');assert.equal(previous.responses,'—');assert.equal(previous.period,'');assert.equal(previous.days,'');assert.match(previous.status,/nenhuma semana encerrada/i);if(legacy!==null)assert.match(previous.status,/sem identificação do período/i);
+});
+test('M03 real zero snapshot is visible even for an archived project',async()=>{
+  const zero={...historyEntry(),weekdayLogs:clone(project.weekdayLogs),interactions:0,responses:0};const b=await m03Fixture({entry:zero,archived:true});const previous=m03Previous(b);assert.equal(previous.interactions,'0/5');assert.equal(previous.responses,'0');assert.equal(previous.period,'07/12/2026 a 11/12/2026');assert.equal(b.nodes.get('drawer-previous-weekday-list').children.length,5);assert.equal(b.state.findById('p1').isArchived,true);
+});
+for(const [start,end] of [['2026-11-30','2026-12-04'],['2026-12-14','2026-12-18']])test(`M03 historical period ${start} is not mislabelled as previous week`,async()=>{
+  const b=await m03Fixture({entry:historyEntry(start,end)});assert.equal(m03Previous(b).title,'Última semana encerrada');assert.equal(m03Previous(b).period,`${start.split('-').reverse().join('/')} a ${end.split('-').reverse().join('/')}`);
+});
+test('M03 switching projects clears the previous card and ignores a stale response',async()=>{
+  const b=await browser(undefined,m03Now);b.rows.set('p2',{project:{...clone(project),id:'p2'},version:'20'});await b.app._refresh();let resolve;b.failHistory(()=>new Promise(r=>{resolve=r;}));b.app.openDrawer('p1');b.history.set('p2',historyPage([historyEntry('2026-11-30','2026-12-04')],'0/5'));b.app.openDrawer('p2');await settle();const previous=m03Previous(b);assert.equal(previous.period,'30/11/2026 a 04/12/2026');resolve(response(200,historyPage([historyEntry()])));await settle();assert.deepEqual(m03Previous(b),previous);
+});
+test('M03 pagination failure and retry keep latest snapshot unchanged',async()=>{
+  const b=await browser(undefined,m03Now);const entries=Array.from({length:53},(_,i)=>{const d=new Date('2026-12-07T00:00:00Z');d.setUTCDate(d.getUTCDate()-7*i);const start=d.toISOString().slice(0,10);d.setUTCDate(d.getUTCDate()+4);return historyEntry(start,d.toISOString().slice(0,10));});
+  const cursor=entries[51].weekStart;b.history.set('p1',historyPage(entries.slice(0,52),'2/5',cursor));b.history.set(`p1?${cursor}`,historyPage(entries.slice(52)));b.app.openDrawer('p1');await settle();const previous=m03Previous(b);assert.equal(previous.period,'07/12/2026 a 11/12/2026');b.failHistory(()=>response(503,{}));await b.nodes.get('btn-history-more').fire('click');assert.deepEqual(m03Previous(b),previous);await b.nodes.get('btn-history-more').fire('click');assert.deepEqual(m03Previous(b),previous);assert.equal(b.nodes.get('drawer-history-rows').children.length,53);
+});
+test('M03 malformed current days do not enable a missing or ambiguous action',async()=>{
+  const logs=clone(project.weekdayLogs);logs[1].day='SEG';const b=await m03Fixture({logs});assert.deepEqual(m03Card(b,'current'),{interactions:'—',responses:'—'});assert.equal(m03DayButtons(b).length,3);assert.match(m03Text(b.nodes.get('drawer-weekday-list')),/SEG.*Não informado.*TER.*Não informado/);
 });

@@ -6,6 +6,7 @@ import { collectProjectHistory, renderProjectReport } from './project-print.js';
 import { parseCalendarDate } from '../server/project-dates.mjs';
 import { PROJECT_TYPES, PROJECT_SECTORS } from '../server/project-classification.mjs';
 import { businessDate, weekPeriod } from '../server/week-calendar.mjs';
+import { summarizeWeek, closedWeekTitle } from './week-summary.js';
 
 const classificationFields = [
     ['project-type', 'type', PROJECT_TYPES],
@@ -473,6 +474,7 @@ window.App = {
     },
     _renderHistory() {
         const state = this._historyState;
+        this._renderPreviousWeek();
         const rows = document.getElementById('drawer-history-rows');
         rows.replaceChildren();
         for (const entry of state.entries) {
@@ -502,20 +504,78 @@ window.App = {
         more.disabled = state.loading;
         more.textContent = state.error ? 'Tentar novamente' : 'Carregar semanas anteriores';
     },
-    _fillDrawer(e, preserveClassification = false) {
-        // Interaction/response writes refresh this drawer, but must not consume
-        // a classification draft or make it look confirmed to the print guard.
-        const pending = new Map();
-        for (const [name, field, allowed] of classificationFields) {
-            const select = document.getElementById(`drawer-${name}`);
-            if (preserveClassification && this._printDrawerBaseline && select.value !== this._printDrawerBaseline[name]) {
-                pending.set(name, select.value);
+    _renderWeekDays(listId, summary, projectId = null) {
+        const list = document.getElementById(listId);
+        list.replaceChildren();
+        for (const day of summary.days) {
+            const li = document.createElement('li');
+            li.className = 'weekday-item';
+            const editable = projectId !== null && day.index !== null;
+            const row = document.createElement(editable ? 'button' : 'div');
+            row.className = 'week-day-row';
+            if (editable) {
+                row.type = 'button';
+                row.setAttribute('aria-pressed', String(day.done));
+                row.setAttribute('aria-label', `${day.day}: ${day.label}. ${day.done ? 'Desmarcar' : 'Marcar'} interação`);
+                row.addEventListener('click', () => {
+                    if (this._drawerProjectId === projectId) return this.toggleCheck(projectId, day.index);
+                });
             }
-            select.value = allowed.includes(e[field]) ? e[field] : '';
+            const name = document.createElement('span'); name.className = 'day-label'; name.textContent = day.day;
+            const status = document.createElement('span');
+            status.className = `day-status${day.done ? ' interacted' : ''}${day.confirmed ? ' responded' : ''}`;
+            status.textContent = day.label;
+            row.appendChild(name); row.appendChild(status); li.appendChild(row); list.appendChild(li);
         }
-        document.getElementById(`drawer-project-title`).textContent = e.name, document.getElementById(`drawer-start-date`).value = e.start || ``, document.getElementById(`drawer-end-date`).value = e.end || ``, document.getElementById(`drawer-responsible-name`).value = e.responsibleName || ``, document.getElementById(`drawer-responsible-role`).value = e.responsibleRole || ``, document.getElementById(`drawer-responsible-avatar`).textContent = e.responsibleInitials || `--`, document.getElementById(`drawer-current-stage`).value = e.stage || ``, document.getElementById(`drawer-impediments`).value = e.impediments || ``, document.getElementById(`drawer-status`).value = e.status || `Em Andamento`, document.getElementById(`drawer-sharepoint-link`).value = e.sharepointLink || ``; let t = document.getElementById(`drawer-impediments`); t.style.height = `auto`, t.scrollHeight > 50 && (t.style.height = t.scrollHeight + `px`); let n = e.percent || 0; document.getElementById(`drawer-completion-percent`).textContent = `${n}%`, document.getElementById(`drawer-progress-slider`).value = n, document.getElementById(`drawer-progress-value`).textContent = `${n}%`; let r = 2 * Math.PI * 55, i = document.getElementById(`drawer-donut-ring`); i.style.strokeDasharray = `${r} ${r}`, i.style.strokeDashoffset = r - n / 100 * r, i.style.stroke = getProjectColor(e); let a = e.weekdayLogs.filter(e => e.done).length; document.getElementById(`drawer-current-week-value`).textContent = `Realizadas: ${a} de 5`, document.getElementById(`drawer-previous-week-value`).textContent = `Realizadas: ${e.previousWeekInteractions || `0/5`}`; let o = document.getElementById(`drawer-weekday-list`); o.innerHTML = ``, e.weekdayLogs.forEach((t, n) => { let r = document.createElement(`li`); r.className = `weekday-item`, r.innerHTML = `<span class="day-label">${t.day}</span><span class="day-status${t.done ? ` interacted` : ``}">${t.done ? `Interação realizada` : `Sem interação`}</span>`, r.addEventListener(`click`, () => App.toggleCheck(e.id, n)), o.appendChild(r); }); let s = document.getElementById(`drawer-status-badges`), c = ``; e.status === `Concluído` ? c += `<span class="badge badge-success">Concluído</span>` : e.status === `Parado` ? c += `<span class="badge badge-danger">Parado</span>` : c += `<span class="badge badge-warning">Em Andamento</span>`, c += e.sector === `Externo` ? `<span class="badge badge-purple">Externo</span>` : e.sector === `Interno` ? `<span class="badge badge-gray">Interno</span>` : `<span class="badge badge-gray">Classificação não informada</span>`, c += e.type === `Normal` ? `` : `<span class="badge badge-gray">${PROJECT_TYPES.includes(e.type) ? e.type : 'Tipo não informado'}</span>`, s.innerHTML = c;
+    },
+    _renderCurrentWeek(project) {
+        const summary = summarizeWeek(project.weekdayLogs);
+        document.getElementById('drawer-current-week-value').textContent = summary.interactions === null ? '—' : `${summary.interactions}/5`;
+        document.getElementById('drawer-current-week-responses').textContent = summary.responses === null ? '—' : String(summary.responses);
+        this._renderWeekDays('drawer-weekday-list', summary, project.id);
+    },
+    _renderPreviousWeek() {
+        const state = this._historyState;
+        const entry = state?.entries[0];
+        const set = (id,value) => { document.getElementById(`drawer-previous-week-${id}`).textContent = value; };
+        set('title', entry ? closedWeekTitle(entry.weekStart) : 'Semana anterior');
+        set('period', entry ? `${displayDay(entry.weekStart)} a ${displayDay(entry.weekEnd)}` : '');
+        set('value', entry ? `${entry.interactions}/5` : '—');
+        set('responses', entry ? String(entry.responses) : '—');
+        if (entry) {
+            set('status','');
+            this._renderWeekDays('drawer-previous-weekday-list', summarizeWeek(entry.weekdayLogs));
+            return;
+        }
+        document.getElementById('drawer-previous-weekday-list').replaceChildren();
+        let message = state?.loading ? 'Carregando histórico...' : state?.error
+            ? 'Não foi possível carregar o histórico. Tente novamente na seção abaixo.'
+            : 'Nenhuma semana encerrada registrada.';
+        if (state?.loaded && state.legacy !== null) message += ` Contagem anterior: ${state.legacy} (sem identificação do período).`;
+        set('status', message);
+    },
+    _fillDrawer(e, preserveDraft = false) {
+        // A confirmed interaction refreshes the displayed project, never consumes
+        // unsaved fields. The baseline always describes confirmed values only.
+        const pending = preserveDraft && this._printDrawerBaseline
+            ? Object.entries(this._printDrawerFields()).filter(([name,value])=>value !== this._printDrawerBaseline[name]) : [];
+        for (const [name, field, allowed] of classificationFields) {
+            document.getElementById(`drawer-${name}`).value = allowed.includes(e[field]) ? e[field] : '';
+        }
+        document.getElementById(`drawer-project-title`).textContent = e.name, document.getElementById(`drawer-start-date`).value = e.start || ``, document.getElementById(`drawer-end-date`).value = e.end || ``, document.getElementById(`drawer-responsible-name`).value = e.responsibleName || ``, document.getElementById(`drawer-responsible-role`).value = e.responsibleRole || ``, document.getElementById(`drawer-responsible-avatar`).textContent = e.responsibleInitials || `--`, document.getElementById(`drawer-current-stage`).value = e.stage || ``, document.getElementById(`drawer-impediments`).value = e.impediments || ``, document.getElementById(`drawer-status`).value = e.status || `Em Andamento`, document.getElementById(`drawer-sharepoint-link`).value = e.sharepointLink || ``; let t = document.getElementById(`drawer-impediments`); t.style.height = `auto`, t.scrollHeight > 50 && (t.style.height = t.scrollHeight + `px`); let n = e.percent || 0; document.getElementById(`drawer-completion-percent`).textContent = `${n}%`, document.getElementById(`drawer-progress-slider`).value = n, document.getElementById(`drawer-progress-value`).textContent = `${n}%`; let r = 2 * Math.PI * 55, i = document.getElementById(`drawer-donut-ring`); i.style.strokeDasharray = `${r} ${r}`, i.style.strokeDashoffset = r - n / 100 * r, i.style.stroke = getProjectColor(e); this._renderCurrentWeek(e); let s = document.getElementById(`drawer-status-badges`), c = ``; e.status === `Concluído` ? c += `<span class="badge badge-success">Concluído</span>` : e.status === `Parado` ? c += `<span class="badge badge-danger">Parado</span>` : c += `<span class="badge badge-warning">Em Andamento</span>`, c += e.sector === `Externo` ? `<span class="badge badge-purple">Externo</span>` : e.sector === `Interno` ? `<span class="badge badge-gray">Interno</span>` : `<span class="badge badge-gray">Classificação não informada</span>`, c += e.type === `Normal` ? `` : `<span class="badge badge-gray">${PROJECT_TYPES.includes(e.type) ? e.type : 'Tipo não informado'}</span>`, s.innerHTML = c;
         this._printDrawerBaseline = this._printDrawerFields();
         for (const [name, value] of pending) document.getElementById(`drawer-${name}`).value = value;
+        if (pending.some(([name])=>name === 'progress-slider')) {
+            const percent = parseInt(document.getElementById('drawer-progress-slider').value);
+            document.getElementById('drawer-progress-value').textContent = `${percent}%`;
+            document.getElementById('drawer-completion-percent').textContent = `${percent}%`;
+            i.style.strokeDashoffset = r - percent / 100 * r;
+        }
+        if (pending.some(([name])=>name === 'impediments')) {
+            t.style.height = 'auto';
+            if (t.scrollHeight > 50) t.style.height = `${t.scrollHeight}px`;
+        }
+
     },
     async _closeDrawer() {
         const id = this._drawerProjectId;
