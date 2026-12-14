@@ -487,6 +487,18 @@
                 <p class="weekday-list-title">Dias com Interação (Semana Atual):</p>
                 <ul class="weekday-list" id="drawer-weekday-list"></ul>
             </section>
+            <section class="drawer-section" aria-labelledby="drawer-history-title">
+                <h3 id="drawer-history-title">HISTÓRICO SEMANAL</h3>
+                <p class="weekly-history-message" id="drawer-history-status" role="status" aria-live="polite"></p>
+                <p class="weekly-history-message" id="drawer-history-legacy"></p>
+                <div id="drawer-history-table" class="weekly-history-scroll" hidden>
+                    <table class="weekly-history-table" aria-label="Semanas encerradas">
+                        <thead><tr><th>Período</th><th>SEG</th><th>TER</th><th>QUA</th><th>QUI</th><th>SEX</th><th>Total</th><th>Respostas</th></tr></thead>
+                        <tbody id="drawer-history-rows"></tbody>
+                    </table>
+                </div>
+                <button type="button" class="btn-modal btn-cancel" id="btn-history-more" hidden>Carregar semanas anteriores</button>
+            </section>
             <!-- Responsável -->
             <section class="drawer-section">
                 <h3>RESPONSÁVEL</h3>
@@ -633,6 +645,26 @@
             </div>
         </form>
     </div>
+
+    <dialog id="week-close-dialog" class="week-close-dialog" aria-labelledby="week-close-title" aria-describedby="week-close-description">
+        <div class="modal-header"><h2 id="week-close-title">Encerrar semana de interações</h2></div>
+        <form id="week-close-form" class="modal-form">
+            <p id="week-close-description">Selecione a segunda-feira correspondente às marcações atuais. As interações e respostas de todos os projetos ativos, inclusive restaurados, serão registradas no histórico antes de zerar as marcações.</p>
+            <p id="week-close-count"></p>
+            <div class="form-field full-width">
+                <label for="week-close-start">Início da semana (segunda-feira)</label>
+                <input type="date" id="week-close-start" required>
+            </div>
+            <p id="week-close-period" aria-live="polite"></p>
+            <p id="week-close-warning" role="status"></p>
+            <label class="week-close-ack"><input type="checkbox" id="week-close-confirm" required> Confirmo que as marcações atuais correspondem ao período selecionado.</label>
+            <p id="week-close-status" role="status" aria-live="polite"></p>
+            <div class="form-actions">
+                <button type="button" id="week-close-cancel" class="btn-modal btn-cancel">Cancelar</button>
+                <button type="submit" id="week-close-submit" class="btn-modal btn-submit" disabled>Encerrar semana</button>
+            </div>
+        </form>
+    </dialog>
 
 </div><!-- /.app-container -->
 

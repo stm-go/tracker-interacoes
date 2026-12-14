@@ -106,11 +106,12 @@ test('PATCH: complete version list may arrive in a different order',async()=>{
 // Keep the app, its state and rendering code real; simulate only browser/HTTP boundaries.
 async function browser(initialReply) {
   const nodes = new Map(), timers = new Map(), calls = [];
-  let timerId=0, nextId=0, nextResponse, revision=7, confirmed=true;
+  let timerId=0, nextId=0, nextResponse, nextHistory, revision=7, confirmed=true;
+  const weekCalls=[], historyCalls=[], history=new Map();
   const rows=new Map([['p1',{project:clone(project),version:'7'}]]);
   function node(id='') {
     const listeners={}, attrs={}, classes=new Set();
-    return {id,textContent:'',innerHTML:'',value:'',style:{},dataset:{},children:[],hidden:false,attrs,
+    return {id,textContent:'',innerHTML:'',value:'',style:{},dataset:{},children:[],hidden:false,attrs,open:false,checked:false,disabled:false,showModal(){this.open=true;},close(){this.open=false;},replaceChildren(...children){this.children=children;},
       classList:{add(...v){v.forEach(x=>classes.add(x));},remove(...v){v.forEach(x=>classes.delete(x));},contains(v){return classes.has(v);},toggle(v,on){if(on??!classes.has(v))classes.add(v);else classes.delete(v);}},
       setAttribute(k,v){attrs[k]=String(v);},getAttribute(k){return attrs[k]??null;},querySelectorAll(){return [];},
       addEventListener(type,fn){listeners[type]=fn;},async fire(type,event={}){return listeners[type]?.({preventDefault(){},stopPropagation(){},...event});},appendChild(child){this.children.push(child);},reset(){}};
@@ -118,10 +119,24 @@ async function browser(initialReply) {
   for (const [,id] of fs.readFileSync(path.join(root,'index.html'),'utf8').matchAll(/\bid="([^"]+)"/g)) nodes.set(id,node(id));
   const document={hidden:false,createElement:()=>node(),getElementById:id=>nodes.get(id)??null,querySelectorAll:()=>[],addEventListener(){},body:{appendChild(n){nodes.set(n.id,n);}}};
   nextResponse=initialReply;
-  const {context,modules}=await loadModules({document,console,structuredClone,confirm:()=>confirmed,crypto:{randomUUID:()=>`test-${++nextId}`},setTimeout(fn,delay){timers.set(++timerId,{fn,delay});return timerId;},clearTimeout(id){timers.delete(id);},setInterval(){},lucide:{createIcons(){}},Chart:class{destroy(){}},fetch:async(url,opts)=>{
-    assert.equal(url,'/api/projects');const method=opts.method;calls.push(method);
+  const {context,modules}=await loadModules({document,console,structuredClone,URLSearchParams,confirm:()=>confirmed,crypto:{randomUUID:()=>`test-${++nextId}`},setTimeout(fn,delay){timers.set(++timerId,{fn,delay});return timerId;},clearTimeout(id){timers.delete(id);},setInterval(){},lucide:{createIcons(){}},Chart:class{destroy(){}},fetch:async(url,opts)=>{
+    const method=opts.method, body=opts.body?JSON.parse(opts.body):undefined;
+    if(url.startsWith('/api/projects/history?')){
+      assert.equal(method,'GET');historyCalls.push(url);
+      if(nextHistory){const f=nextHistory;nextHistory=undefined;return f();}
+      const id=new URL(url,'http://localhost').searchParams.get('id');
+      return response(200,history.get(id)??{entries:[],legacyPreviousWeekInteractions:rows.get(id)?.project.previousWeekInteractions??null,nextBefore:null});
+    }
+    if(url==='/api/weeks/close'){
+      assert.equal(method,'POST');weekCalls.push(body);
+      if(nextResponse){const f=nextResponse;nextResponse=undefined;return f();}
+      assert.deepEqual(body.projects,Array.from(rows.values()).filter(r=>!r.project.isArchived).map(r=>({id:r.project.id,version:r.version})));
+      const end=new Date(body.weekStart+'T00:00:00Z');end.setUTCDate(end.getUTCDate()+4);
+      const result=body.projects.map(({id})=>{const old=rows.get(id).project;const project={...old,previousWeekInteractions:`${old.weekdayLogs.filter(d=>d.done).length}/5`,weekdayLogs:old.weekdayLogs.map(d=>({...d,done:false,confirmed:false}))};const row={project,version:String(++revision)};rows.set(id,row);return row;});
+      return response(200,{weekStart:body.weekStart,weekEnd:end.toISOString().slice(0,10),rows:result});
+    }
+    assert.equal(url,'/api/projects');calls.push(method);
     if(nextResponse){const f=nextResponse;nextResponse=undefined;return f();}
-    const body=opts.body?JSON.parse(opts.body):undefined;
     if(method==='GET')return response(200,Array.from(rows.values()));
     if(method==='POST'){rows.set(body.id,{project:body,version:String(++revision)});return response(201,{version:String(revision)});}
     if(method==='PUT'){assert.equal(rows.get(body.project.id)?.version,body.version);rows.set(body.project.id,{project:body.project,version:String(++revision)});return response(200,{version:String(revision)});}
@@ -132,7 +147,7 @@ async function browser(initialReply) {
   const app=context.App;
   const state=modules.get(path.join(root,'src/state.js')).namespace.State;
   await app.init();
-  return {app,state,rows,nodes,timers,calls,setConfirm(value){confirmed=value;},failWith(f){nextResponse=f;},expire(id){const t=timers.get(id);if(t){timers.delete(id);t.fn();}},toast:()=>nodes.get('app-toast'),banner:()=>nodes.get('app-load-status')};
+  return {app,state,rows,nodes,timers,calls,weekCalls,historyCalls,history,failHistory(f){nextHistory=f;},setConfirm(value){confirmed=value;},failWith(f){nextResponse=f;},expire(id){const t=timers.get(id);if(t){timers.delete(id);t.fn();}},toast:()=>nodes.get('app-toast'),banner:()=>nodes.get('app-load-status')};
 }
 const offline=()=>{throw new TypeError('Failed to fetch');};
 
@@ -228,9 +243,9 @@ test('Failed drawer save preserves draft and does not close drawer',async()=>{
   assert.equal(b.state.findById('p1').stage,'Planejamento');assert.equal(b.toast().dataset.kind,'error');
 });
 
-test('Malformed DELETE and partial PATCH do not remove or reset confirmed data',async()=>{
+test('Malformed DELETE and incomplete close acknowledgment do not remove or reset confirmed data',async()=>{
   const b=await browser();await b.app.toggleCheck('p1',0);
-  b.failWith(()=>response(200,[]));await b.app.resetWeek();
+  await openClose(b);b.failWith(()=>response(200,[]));await submitClose(b);
   assert.equal(b.state.findById('p1').weekdayLogs[0].done,true);
   assert.equal(b.toast().dataset.kind,'error');
   b.failWith(()=>response(200,{deleted:false}));await b.app.deleteProject('p1',false);
@@ -364,7 +379,7 @@ test('M01 pending acknowledgment does not move the project; repeated click canno
 test('M01 preserves invalid legacy dates and metadata, excludes archived project from reset',async()=>{
   const b=await legacyBrowser({start:'f',end:'g',customField:{value:'preservar'}});
   await b.app.toggleCheck('p1',2);const original=clone(b.state.findById('p1'));await moveProject(b,true);await b.app.resetWeek();
-  assert.equal(b.calls.includes('PATCH'),false);assert.deepEqual(clone(b.rows.get('p1').project),{...original,isArchived:true});
+  assert.equal(b.calls.includes('PATCH'),false);assert.equal(b.weekCalls.length,0);assert.deepEqual(clone(b.rows.get('p1').project),{...original,isArchived:true});
   await moveProject(b,false);assert.deepEqual(clone(b.rows.get('p1').project),original);
 });
 test('M01 row action cannot discard an open drawer draft',async()=>{
@@ -374,4 +389,81 @@ test('M01 row action cannot discard an open drawer draft',async()=>{
 test('M01 row click outside action still opens details and deletion remains separate',async()=>{
   const b=await browser();const row=archiveRow(b);await row.fire('click',{target:{closest:()=>null}});assert.equal(b.app._drawerProjectId,'p1');await b.app._closeDrawer();
   await moveProject(b,true);await b.app.deleteProject('p1',true);assert.equal(b.rows.size,0);assert.equal(b.state.archivedProjects.length,0);assert.equal(b.calls.filter(x=>x==='DELETE').length,1);
+});
+
+
+// M04: the UI must explicitly confirm a dated period, and use the new atomic API.
+async function openClose(b, period='2026-12-07') {
+  await b.nodes.get('btn-reset-week-active').fire('click');
+  const dialog=b.nodes.get('week-close-dialog');
+  assert.ok(dialog?.open,'week confirmation must open');
+  b.nodes.get('week-close-start').value=period;
+  await b.nodes.get('week-close-start').fire('input');
+  b.nodes.get('week-close-confirm').checked=true;
+  await b.nodes.get('week-close-confirm').fire('change');
+}
+async function submitClose(b){await b.nodes.get('week-close-form').fire('submit');}
+const historyPage=(entries=[],legacy='2/5',nextBefore=null)=>({entries,legacyPreviousWeekInteractions:legacy,nextBefore});
+const historyEntry=(start='2026-12-07',end='2026-12-11')=>({weekStart:start,weekEnd:end,closedAt:'2026-12-14T12:00:00.000Z',weekdayLogs:project.weekdayLogs.map((d,i)=>({...d,done:i<2,confirmed:i===0})),interactions:2,responses:1});
+const settle=()=>new Promise(resolve=>setImmediate(resolve));
+const historyText=b=>b.nodes.get('drawer-history-rows').children.flatMap(row=>row.children.map(c=>c.textContent)).join(' ');
+
+test('M04 opens explicit confirmation with period and cancellation writes nothing',async()=>{
+  const b=await browser();await b.app.toggleCheck('p1',0);const original=clone(b.rows.get('p1'));
+  await openClose(b);assert.match(b.nodes.get('week-close-period').textContent,/07\/12\/2026.*11\/12\/2026/);
+  assert.equal(b.weekCalls.length,0);assert.equal(b.calls.includes('PATCH'),false);
+  await b.nodes.get('week-close-cancel').fire('click');assert.equal(b.nodes.get('week-close-dialog').open,false);
+  assert.deepEqual(b.rows.get('p1'),original);
+});
+for(const period of ['2026-12-08','2026-02-30','9999-12-27',''])test(`M04 rejects invalid or future period ${period}`,async()=>{
+  const b=await browser();await openClose(b,period);await submitClose(b);
+  assert.equal(b.weekCalls.length,0);assert.equal(b.nodes.get('week-close-dialog').open,true);
+});
+test('M04 cannot close without explicit acknowledgment of the period',async()=>{
+  const b=await browser();await openClose(b);b.nodes.get('week-close-confirm').checked=false;await submitClose(b);assert.equal(b.weekCalls.length,0);
+});
+test('M04 confirmed close uses only versioned active IDs and applies returned rows after success',async()=>{
+  const b=await browser();await b.app.toggleCheck('p1',0);await b.app.toggleConfirm('p1',0);
+  const a={...project,id:'archived',isArchived:true,weekdayLogs:historyEntry().weekdayLogs};b.rows.set(a.id,{project:a,version:'20'});await b.app._refresh();
+  const version=b.state.versions.get('p1');await openClose(b);await submitClose(b);
+  assert.deepEqual(b.weekCalls,[{weekStart:'2026-12-07',projects:[{id:'p1',version}]}]);
+  assert.equal(b.calls.includes('PATCH'),false);assert.deepEqual(clone(b.state.findById('p1')),b.rows.get('p1').project);
+  assert.equal(b.state.findById('p1').previousWeekInteractions,'1/5');assert.equal(b.nodes.get('kpi-interactions').textContent,0);assert.deepEqual(clone(b.state.findById(a.id)),a);
+  assert.equal(b.nodes.get('week-close-dialog').open,false);assert.equal(b.toast().dataset.kind,'success');
+});
+for(const [name,reply,kind] of [['offline',offline,'error'],['409',()=>response(409,{error:'Semana já encerrada'}),'warning'],['503',()=>response(503,{}),'error'],['partial',()=>response(200,{weekStart:'2026-12-07',weekEnd:'2026-12-11',rows:[]}),'error'],['wrong period',()=>response(200,{weekStart:'2026-11-30',weekEnd:'2026-12-04',rows:[{project,version:'99'}]}),'error'],['bad metadata',()=>response(200,{weekStart:'2026-12-07',weekEnd:'2026-12-11',rows:[{project:{...project,weekdayLogs:[],previousWeekInteractions:'1/5'},version:'99'}]}),'error'],['different name',()=>response(200,{weekStart:'2026-12-07',weekEnd:'2026-12-11',rows:[{project:{...project,name:'changed',previousWeekInteractions:'1/5'},version:'99'}]}),'error']])test(`M04 ${name} does not clear confirmed logs or versions`,async()=>{
+  const b=await browser();await b.app.toggleCheck('p1',0);const original=clone(b.rows.get('p1'));
+  await openClose(b);b.failWith(reply);await submitClose(b);assert.deepEqual(clone(b.state.findById('p1')),original.project);assert.equal(b.state.versions.get('p1'),original.version);assert.equal(b.toast().dataset.kind,kind);assert.equal(b.weekCalls.length,1);
+});
+test('M04 pending close cannot duplicate write or move confirmed state before acknowledgment',async()=>{
+  const b=await browser();await b.app.toggleCheck('p1',0);await openClose(b);let resolve;b.failWith(()=>new Promise(r=>{resolve=r;}));
+  const pending=submitClose(b);assert.equal(b.state.findById('p1').weekdayLogs[0].done,true);assert.equal(b.toast().dataset.kind,'info');await submitClose(b);await b.nodes.get('week-close-cancel').fire('click');assert.equal(b.weekCalls.length,1);assert.equal(b.nodes.get('week-close-dialog').open,true);
+  resolve(response(503,{}));await pending;assert.equal(b.state.findById('p1').weekdayLogs[0].done,true);
+});
+test('M04 reset cannot discard an open details draft',async()=>{
+  const b=await browser();b.app.openDrawer('p1');b.nodes.get('drawer-current-stage').value='Rascunho';await b.app.resetWeek();
+  assert.equal(b.nodes.get('week-close-dialog').open,false);assert.equal(b.nodes.get('drawer-current-stage').value,'Rascunho');assert.equal(b.weekCalls.length,0);
+});
+test('M04 history displays actual dates, daily states and undated legacy count',async()=>{
+  const b=await browser();b.history.set('p1',historyPage([historyEntry()]));b.app.openDrawer('p1');await settle();
+  assert.match(historyText(b),/07\/12\/2026.*11\/12\/2026/);assert.match(historyText(b),/Resposta/);assert.match(historyText(b),/Interação/);assert.match(historyText(b),/2\/5/);assert.match(b.nodes.get('drawer-history-legacy').textContent,/2\/5.*sem.*período/i);assert.equal(b.historyCalls.length,1);
+});
+test('M04 history distinguishes loading, failure and confirmed empty',async()=>{
+  const b=await browser();let resolve;b.failHistory(()=>new Promise(r=>{resolve=r;}));b.app.openDrawer('p1');assert.match(b.nodes.get('drawer-history-status').textContent,/carregando/i);
+  resolve(response(503,{}));await settle();assert.match(b.nodes.get('drawer-history-status').textContent,/não foi possível/i);assert.equal(b.nodes.get('btn-history-more').hidden,false);
+  await b.nodes.get('btn-history-more').fire('click');assert.match(b.nodes.get('drawer-history-status').textContent,/nenhuma semana/i);
+});
+test('M04 history discards a stale response after switching projects',async()=>{
+  const b=await browser();b.rows.set('p2',{project:{...project,id:'p2'},version:'20'});await b.app._refresh();let resolve;b.failHistory(()=>new Promise(r=>{resolve=r;}));b.app.openDrawer('p1');
+  b.history.set('p2',historyPage([historyEntry('2026-11-30','2026-12-04')],'0/5'));b.app.openDrawer('p2');await settle();resolve(response(200,historyPage([historyEntry()])));await settle();
+  assert.match(historyText(b),/30\/11\/2026/);assert.doesNotMatch(historyText(b),/07\/12\/2026/);
+});
+test('M04 pagination appends once, preserves prior rows on error and retries the exclusive cursor',async()=>{
+  const b=await browser();const entries=Array.from({length:52},(_,i)=>{const d=new Date('2026-12-07T00:00:00Z');d.setUTCDate(d.getUTCDate()-7*i);const start=d.toISOString().slice(0,10);d.setUTCDate(d.getUTCDate()+4);return historyEntry(start,d.toISOString().slice(0,10));});
+  const cursor=entries.at(-1).weekStart;b.history.set('p1',historyPage(entries,'2/5',cursor));b.app.openDrawer('p1');await settle();assert.equal(b.nodes.get('drawer-history-rows').children.length,52);
+  b.failHistory(()=>response(503,{}));await b.nodes.get('btn-history-more').fire('click');assert.equal(b.nodes.get('drawer-history-rows').children.length,52);assert.match(b.nodes.get('drawer-history-status').textContent,/não foi possível/i);
+  const d=new Date(cursor+'T00:00:00Z');d.setUTCDate(d.getUTCDate()-7);const older=d.toISOString().slice(0,10);d.setUTCDate(d.getUTCDate()+4);b.history.set('p1',historyPage([historyEntry(older,d.toISOString().slice(0,10))]));await b.nodes.get('btn-history-more').fire('click');assert.equal(b.nodes.get('drawer-history-rows').children.length,53);assert.equal(b.nodes.get('btn-history-more').hidden,true);assert.ok(b.historyCalls.at(-1).includes('before='+cursor));
+});
+test('M04 malformed history response is an error, never confirmed empty',async()=>{
+  const b=await browser();b.history.set('p1',historyPage([{...historyEntry(),responses:5}]));b.app.openDrawer('p1');await settle();assert.match(b.nodes.get('drawer-history-status').textContent,/não foi possível/i);assert.equal(b.nodes.get('drawer-history-rows').children.length,0);
 });

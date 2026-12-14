@@ -776,3 +776,20 @@ body {
 #app-load-status[data-kind="error"] { color: #991b1b; background: #fef2f2; border-color: #fecaca; }
 #app-load-status[hidden] { display: none; }
 @media print { #app-toast, #app-load-status { display: none !important; } }
+
+/* M04: dated weekly closure and read-only history. */
+.week-close-dialog { margin: auto; width: min(520px, 94vw); max-height: 90vh; border: 1px solid var(--color-border); border-radius: var(--radius-xl); color: var(--color-text-main); background: #fff; padding: 0; box-shadow: 0 20px 35px rgba(0,0,0,.15); }
+.week-close-dialog::backdrop { background: rgba(15,23,42,.5); }
+.week-close-dialog .modal-form { max-height: calc(90vh - 72px); font-size: .875rem; line-height: 1.5; }
+.week-close-ack { display: flex; align-items: flex-start; gap: 8px; }
+.week-close-ack input { margin-top: 4px; }
+#week-close-warning { color: #9a3412; }
+#week-close-period, #week-close-count { font-weight: 600; }
+.week-close-dialog button:disabled { opacity: .55; cursor: not-allowed; }
+.weekly-history-message { font-size: .8rem; line-height: 1.5; margin-bottom: 8px; overflow-wrap: anywhere; }
+.weekly-history-scroll { overflow-x: auto; margin: 8px 0; }
+.weekly-history-table { width: 100%; border-collapse: collapse; font-size: .72rem; }
+.weekly-history-table th, .weekly-history-table td { border-bottom: 1px solid var(--color-border-light); text-align: center; padding: 7px 5px; white-space: nowrap; }
+.weekly-history-table th:first-child, .weekly-history-table td:first-child { text-align: left; }
+#drawer-history-table[hidden], #btn-history-more[hidden] { display: none; }
+@media print { .week-close-dialog { display: none !important; } }

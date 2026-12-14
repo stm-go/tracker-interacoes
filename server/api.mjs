@@ -2,6 +2,7 @@ import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { Pool } from 'pg';
 import { projectsRepository } from './projects.mjs';
+import { weeklyHistoryRepository } from './weekly-history.mjs';
 
 const password = process.env.TRACKER_DB_PASSWORD_FILE
     ? (await readFile(process.env.TRACKER_DB_PASSWORD_FILE, 'utf8')).trim()
@@ -18,6 +19,7 @@ const pool = new Pool({
     statement_timeout: 8000,
 });
 const repository = projectsRepository(pool);
+const weeklyHistory = weeklyHistoryRepository(pool);
 const maxBodyBytes = 1024 * 1024;
 
 function respond(response, code, body) {
@@ -69,10 +71,25 @@ function validProject(project) {
 
 const server = createServer(async (request, response) => {
     try {
-        const path = new URL(request.url, 'http://localhost').pathname;
+        const url = new URL(request.url, 'http://localhost');
+        const path = url.pathname;
         if (path === '/healthz' && request.method === 'GET') {
             await pool.query('SELECT 1');
             return respond(response, 200, { status: 'ok' });
+        }
+        if (path === '/api/weeks/close') {
+            if (request.method !== 'POST') {
+                response.setHeader('Allow', 'POST');
+                return respond(response, 405, { error: 'Método indisponível.' });
+            }
+            return respond(response, 200, await weeklyHistory.close(await readBody(request)));
+        }
+        if (path === '/api/projects/history') {
+            if (request.method !== 'GET') {
+                response.setHeader('Allow', 'GET');
+                return respond(response, 405, { error: 'Método indisponível.' });
+            }
+            return respond(response, 200, await weeklyHistory.list(url.searchParams.get('id'), url.searchParams.get('before')));
         }
         if (path !== '/api/projects') return respond(response, 404, { error: 'Rota não encontrada.' });
         if (request.method === 'GET') return respond(response, 200, await repository.list());
@@ -93,15 +110,10 @@ const server = createServer(async (request, response) => {
                 return respond(response, 200, { version: updatedVersion });
             }
             case 'PATCH': {
-                const changes = await readBody(request);
-                if (!Array.isArray(changes) || !changes.length
-                    || changes.some(c => !validProject(c?.project) || !validVersion(c.version))
-                    || new Set(changes.map(c => c.project.id)).size !== changes.length) {
-                    fail(400, 'Lista de projetos inválida.');
-                }
-                const versions = await repository.updateWeek(changes);
-                if (!versions) fail(409, 'A lista mudou em outra sessão. Atualize a página e tente novamente.');
-                return respond(response, 200, versions);
+                // Older browsers send a destructive reset without an identified period.
+                request.resume();
+                fail(409, 'Atualize a página para encerrar a semana com preservação do histórico.');
+                break;
             }
             case 'DELETE': {
                 const { id, version } = (await readBody(request)) || {};

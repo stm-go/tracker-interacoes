@@ -3,6 +3,26 @@
 import { db } from './db.js';
 import { State } from './state.js';
 import { parseCalendarDate } from '../server/project-dates.mjs';
+import { businessDate, weekPeriod } from '../server/week-calendar.mjs';
+
+function displayDay(iso) { return iso.split('-').reverse().join('/'); }
+function businessMonday(today = businessDate(), lastCompleted = false) {
+    const date = new Date(`${today}T00:00:00Z`);
+    const weekday = (date.getUTCDay() + 6) % 7;
+    date.setUTCDate(date.getUTCDate() - weekday - (lastCompleted && weekday < 5 ? 7 : 0));
+    return date.toISOString().slice(0,10);
+}
+function equivalentJson(a, b) {
+    if (a === b) return true;
+    if (!a || !b || typeof a !== 'object' || typeof b !== 'object' || Array.isArray(a) !== Array.isArray(b)) return false;
+    const keys = Object.keys(a);
+    return keys.length === Object.keys(b).length && keys.every(key => Object.hasOwn(b,key) && equivalentJson(a[key],b[key]));
+}
+function expectedReset(project) {
+    return {...project, previousWeekInteractions: `${project.weekdayLogs.filter(log => log.done).length}/5`,
+        weekdayLogs: project.weekdayLogs.map(log => ({...log,done:false,confirmed:false}))};
+}
+
 
 function mkWeekLogs(e = [!1, !1, !1, !1, !1]) { return [`SEG`, `TER`, `QUA`, `QUI`, `SEX`].map((t, n) => ({ day: t, done: e[n] || !1, confirmed: !1 })); }
 
@@ -53,12 +73,12 @@ window.App = {
         banner.setAttribute('role', kind === 'error' ? 'alert' : 'status');
     },
     async _refresh() {
-        if (this._reading || this._writing || this._drawerProjectId || document.hidden) return;
+        if (this._reading || this._writing || this._drawerProjectId || this._weekClose || document.hidden) return;
         this._reading = true;
         const revision = this._writeRevision;
         try {
             const rows = await db.loadProjects();
-            if (revision !== this._writeRevision || this._drawerProjectId) return;
+            if (revision !== this._writeRevision || this._drawerProjectId || this._weekClose) return;
             if (State.replace(rows)) this.render();
             this._hasLoaded = true;
             this._loadFailed = false;
@@ -273,11 +293,151 @@ window.App = {
         this.render();
         this._toast(archived ? 'Projeto arquivado com sucesso.' : 'Projeto restaurado com sucesso.', 'success');
     },
-    async deleteProject(e, r) { confirm(`Deseja realmente excluir este projeto?`) && await this._write(async () => { await db.deleteProject(e, State.versions.get(e)), State.remove(e); }) && (this.render(), this._toast(`Projeto excluído com sucesso.`, `success`)); },
-    async resetWeek() { if (!State.activeProjects.length || !confirm(`Isto arquivará a contagem da semana atual no histórico. Confirmar?`))
-    return; let e = State.activeProjects.map(e => { let t = structuredClone(e); return t.previousWeekInteractions = `${t.weekdayLogs.filter(e => e.done).length}/5`, t.weekdayLogs.forEach(e => { e.done = !1, e.confirmed = !1; }), { project: t, version: State.versions.get(t.id) }; }); await this._write(async () => { let r = new Map((await db.updateWeek(e)).map(e => [e.id, e.version])); e.forEach(({ project: e }) => State.put(e, r.get(e.id))); }) && (this.render(), this._toast(`Semana resetada e arquivada com sucesso!`, `success`)); },
+    async deleteProject(e, r) { confirm(`Deseja realmente excluir este projeto e todo o histórico semanal vinculado? Esta exclusão é definitiva. Para conservar as informações, arquive o projeto.`) && await this._write(async () => { await db.deleteProject(e, State.versions.get(e)), State.remove(e); }) && (this.render(), this._toast(`Projeto excluído com sucesso.`, `success`)); },
+    resetWeek() {
+        if (this._weekClose) return;
+        if (this._drawerProjectId || document.getElementById('new-project-modal').classList.contains('open')) {
+            this._toast('Salve e feche os detalhes ou o cadastro antes de encerrar a semana.', 'warning');
+            return;
+        }
+        if (this._reading || this._writing || !this._hasLoaded || this._loadFailed) {
+            this._toast('Atualize a página e aguarde a confirmação dos dados antes de encerrar.', 'warning');
+            return;
+        }
+        if (!State.activeProjects.length) return;
+        const today = businessDate();
+        this._weekClose = {pending:false, projects: State.activeProjects.map(project => ({id:project.id,version:State.versions.get(project.id)})),
+            original: new Map(State.activeProjects.map(project => [project.id,structuredClone(project)]))};
+        const input = document.getElementById('week-close-start');
+        input.value = businessMonday(today,true);
+        input.max = businessMonday(today);
+        document.getElementById('week-close-count').textContent = `${this._weekClose.projects.length} projeto(s) ativo(s) serão incluídos.`;
+        document.getElementById('week-close-confirm').checked = false;
+        document.getElementById('week-close-dialog').showModal();
+        this._renderClosePeriod();
+    },
+    _renderClosePeriod() {
+        const state = this._weekClose;
+        if (!state) return;
+        const input = document.getElementById('week-close-start');
+        const period = document.getElementById('week-close-period');
+        const warning = document.getElementById('week-close-warning');
+        let valid = false;
+        try {
+            const selected = weekPeriod(input.value);
+            period.textContent = `${displayDay(selected.weekStart)} a ${displayDay(selected.weekEnd)}`;
+            warning.textContent = selected.weekEnd >= businessDate()
+                ? 'Atenção: a semana selecionada ainda não terminou. Confirme somente se deseja encerrá-la antecipadamente.' : '';
+            valid = true;
+        } catch (error) {
+            period.textContent = error.message;
+            warning.textContent = '';
+        }
+        const checked = document.getElementById('week-close-confirm');
+        input.disabled = checked.disabled = document.getElementById('week-close-cancel').disabled = state.pending;
+        document.getElementById('week-close-submit').disabled = state.pending || !valid || !checked.checked;
+        document.getElementById('week-close-status').textContent = state.pending ? 'Gravando histórico e encerrando a semana...' : '';
+    },
+    _cancelWeekClose() {
+        if (!this._weekClose || this._weekClose.pending) return;
+        this._weekClose = null;
+        document.getElementById('week-close-dialog').close();
+    },
+    async _confirmWeekClose() {
+        const state = this._weekClose;
+        if (!state || state.pending || this._writing || this._drawerProjectId) return;
+        const weekStart = document.getElementById('week-close-start').value;
+        try { weekPeriod(weekStart); } catch { this._renderClosePeriod(); return; }
+        if (!document.getElementById('week-close-confirm').checked) return;
+        state.pending = true;
+        this._renderClosePeriod();
+        const ok = await this._write(async () => {
+            const {rows} = await db.closeWeek(weekStart,state.projects);
+            // No partial or unexpected metadata may replace any confirmed project.
+            if (rows.some(({project}) => !equivalentJson(project,expectedReset(state.original.get(project.id))))) {
+                throw new Error('Não foi possível confirmar a gravação. Atualize a página e confira os dados antes de tentar novamente.');
+            }
+            rows.forEach(({project,version}) => State.put(project,version));
+        });
+        state.pending = false;
+        this._cancelWeekClose();
+        if (ok) {
+            this.render();
+            this._toast('Semana encerrada e histórico registrado com sucesso!', 'success');
+        } else {
+            // A lost acknowledgment may mean the server committed. Require a
+            // successful reload before offering another manual closure.
+            this._loadFailed = true;
+            this._showLoadStatus('Encerramento não confirmado. Atualize a página e confira os projetos e o histórico antes de repetir.');
+        }
+    },
     exportPrint() { window.print(); },
-    openDrawer(e) { let t = State.findById(e); t && (this._drawerProjectId = e, this._fillDrawer(t), document.getElementById(`project-drawer-overlay`).classList.add(`open`), document.getElementById(`project-drawer`).classList.add(`open`), document.getElementById(`project-drawer`).setAttribute(`aria-hidden`, `false`)); },
+    openDrawer(id) {
+        const project = State.findById(id);
+        if (!project || this._weekClose) return;
+        this._drawerProjectId = id;
+        this._fillDrawer(project);
+        document.getElementById('project-drawer-overlay').classList.add('open');
+        document.getElementById('project-drawer').classList.add('open');
+        document.getElementById('project-drawer').setAttribute('aria-hidden','false');
+        this._historyState = {id,entries:[],legacy:null,nextBefore:null,loaded:false,loading:false,error:false};
+        void this._loadHistory();
+    },
+    async _loadHistory() {
+        const state = this._historyState;
+        if (!state || state.id !== this._drawerProjectId || state.loading || (state.loaded && !state.nextBefore)) return;
+        const before = state.loaded ? state.nextBefore : null;
+        state.loading = true;
+        state.error = false;
+        this._renderHistory();
+        try {
+            const page = await db.loadHistory(state.id,before);
+            if (state !== this._historyState || state.id !== this._drawerProjectId) return;
+            state.entries.push(...page.entries);
+            state.legacy = page.legacyPreviousWeekInteractions;
+            state.nextBefore = page.nextBefore;
+            state.loaded = true;
+        } catch {
+            if (state !== this._historyState || state.id !== this._drawerProjectId) return;
+            state.error = true;
+        } finally {
+            if (state === this._historyState && state.id === this._drawerProjectId) {
+                state.loading = false;
+                this._renderHistory();
+            }
+        }
+    },
+    _renderHistory() {
+        const state = this._historyState;
+        const rows = document.getElementById('drawer-history-rows');
+        rows.replaceChildren();
+        for (const entry of state.entries) {
+            const row = document.createElement('tr');
+            const cell = (value, title) => {
+                const td = document.createElement('td');
+                td.textContent = value;
+                if (title) td.title = title;
+                row.appendChild(td);
+            };
+            cell(`${displayDay(entry.weekStart)} a ${displayDay(entry.weekEnd)}`);
+            for (const log of entry.weekdayLogs) cell(log.confirmed ? 'Resposta' : log.done ? 'Interação' : '—',
+                `${log.day}: ${log.confirmed ? 'Interação com resposta' : log.done ? 'Interação sem resposta' : 'Sem interação'}`);
+            cell(`${entry.interactions}/5`);
+            cell(String(entry.responses));
+            rows.appendChild(row);
+        }
+        const status = document.getElementById('drawer-history-status');
+        status.textContent = state.loading ? 'Carregando histórico...' : state.error
+            ? 'Não foi possível carregar o histórico. Tente novamente.' : !state.entries.length
+                ? 'Nenhuma semana encerrada registrada.' : '';
+        document.getElementById('drawer-history-legacy').textContent = state.loaded && state.legacy !== null
+            ? `Contagem anterior: ${state.legacy} (sem identificação do período).` : '';
+        document.getElementById('drawer-history-table').hidden = !state.entries.length;
+        const more = document.getElementById('btn-history-more');
+        more.hidden = !state.error && !state.nextBefore;
+        more.disabled = state.loading;
+        more.textContent = state.error ? 'Tentar novamente' : 'Carregar semanas anteriores';
+    },
     _fillDrawer(e) { document.getElementById(`drawer-project-title`).textContent = e.name, document.getElementById(`drawer-start-date`).value = e.start || ``, document.getElementById(`drawer-end-date`).value = e.end || ``, document.getElementById(`drawer-responsible-name`).value = e.responsibleName || ``, document.getElementById(`drawer-responsible-role`).value = e.responsibleRole || ``, document.getElementById(`drawer-responsible-avatar`).textContent = e.responsibleInitials || `--`, document.getElementById(`drawer-current-stage`).value = e.stage || ``, document.getElementById(`drawer-impediments`).value = e.impediments || ``, document.getElementById(`drawer-status`).value = e.status || `Em Andamento`, document.getElementById(`drawer-sharepoint-link`).value = e.sharepointLink || ``; let t = document.getElementById(`drawer-impediments`); t.style.height = `auto`, t.scrollHeight > 50 && (t.style.height = t.scrollHeight + `px`); let n = e.percent || 0; document.getElementById(`drawer-completion-percent`).textContent = `${n}%`, document.getElementById(`drawer-progress-slider`).value = n, document.getElementById(`drawer-progress-value`).textContent = `${n}%`; let r = 2 * Math.PI * 55, i = document.getElementById(`drawer-donut-ring`); i.style.strokeDasharray = `${r} ${r}`, i.style.strokeDashoffset = r - n / 100 * r, i.style.stroke = getProjectColor(e); let a = e.weekdayLogs.filter(e => e.done).length; document.getElementById(`drawer-current-week-value`).textContent = `Realizadas: ${a} de 5`, document.getElementById(`drawer-previous-week-value`).textContent = `Realizadas: ${e.previousWeekInteractions || `0/5`}`; let o = document.getElementById(`drawer-weekday-list`); o.innerHTML = ``, e.weekdayLogs.forEach((t, n) => { let r = document.createElement(`li`); r.className = `weekday-item`, r.innerHTML = `<span class="day-label">${t.day}</span><span class="day-status${t.done ? ` interacted` : ``}">${t.done ? `Interação realizada` : `Sem interação`}</span>`, r.addEventListener(`click`, () => App.toggleCheck(e.id, n)), o.appendChild(r); }); let s = document.getElementById(`drawer-status-badges`), c = ``; e.status === `Concluído` ? c += `<span class="badge badge-success">Concluído</span>` : e.status === `Parado` ? c += `<span class="badge badge-danger">Parado</span>` : c += `<span class="badge badge-warning">Em Andamento</span>`, c += e.sector === `Externo` ? `<span class="badge badge-purple">Externo</span>` : `<span class="badge badge-gray">Interno</span>`, c += e.type === `Normal` ? `` : `<span class="badge badge-gray">${e.type}</span>`, s.innerHTML = c; },
     async _closeDrawer() {
         const id = this._drawerProjectId;
@@ -301,6 +461,7 @@ window.App = {
             if (JSON.stringify(project) !== JSON.stringify(previous) && !await this._write(() => State.saveProject(project))) return;
         }
         this._drawerProjectId = null;
+        this._historyState = null;
         document.getElementById('project-drawer-overlay').classList.remove('open');
         document.getElementById('project-drawer').classList.remove('open');
         document.getElementById('project-drawer').setAttribute('aria-hidden', 'true');
@@ -319,7 +480,24 @@ window.App = {
     _bindFilters() { let e = (e, t, n) => { let r = document.getElementById(e); r && r.addEventListener(`change`, () => { n ? this._archFilters[t] = r.value : this._activeFilters[t] = r.value, this._renderTables(); }); }, t = (e, t, n) => { let r = document.getElementById(e); r && r.addEventListener(`input`, () => { n ? this._archFilters[t] = r.value : this._activeFilters[t] = r.value, this._renderTables(); }); }; e(`filter-priority-active`, `priority`, !1), e(`filter-type-active`, `type`, !1), e(`filter-status-active`, `status`, !1), e(`filter-sector-active`, `sector`, !1), t(`input-search-active`, `search`, !1), e(`filter-priority-archived`, `priority`, !0), e(`filter-sector-archived`, `sector`, !0), t(`input-search-archived`, `search`, !0); },
     _bindTabs() { let e = document.querySelectorAll(`.tab-btn`); e.forEach(t => { t.addEventListener(`click`, () => { let n = t.dataset.tab; e.forEach(e => e.classList.remove(`active`)), t.classList.add(`active`), document.querySelectorAll(`.tab-content`).forEach(e => { e.classList.remove(`active`); }); let r = document.getElementById(`tab-${n}`); r && r.classList.add(`active`), this._currentTab = n, this._renderCharts(); }); }); },
     _bindCollapsibles() { document.querySelectorAll(`.collapsible-header`).forEach(e => { e.addEventListener(`click`, () => { let t = e.getAttribute(`aria-expanded`) === `true`; e.setAttribute(`aria-expanded`, !t); }); }); },
-    _bindResetWeek() { let e = document.getElementById(`btn-reset-week-active`); e && e.addEventListener(`click`, () => this.resetWeek()); },
+    _bindResetWeek() {
+        document.getElementById('btn-reset-week-active').addEventListener('click', () => this.resetWeek());
+        document.getElementById('week-close-start').addEventListener('input', () => {
+            document.getElementById('week-close-confirm').checked = false;
+            this._renderClosePeriod();
+        });
+        document.getElementById('week-close-confirm').addEventListener('change', () => this._renderClosePeriod());
+        document.getElementById('week-close-cancel').addEventListener('click', () => this._cancelWeekClose());
+        document.getElementById('week-close-dialog').addEventListener('cancel', event => {
+            event.preventDefault();
+            this._cancelWeekClose();
+        });
+        document.getElementById('week-close-form').addEventListener('submit', event => {
+            event.preventDefault();
+            return this._confirmWeekClose();
+        });
+        document.getElementById('btn-history-more').addEventListener('click', () => this._loadHistory());
+    },
     _toast(message, kind = 'info') {
         let toast = document.getElementById('app-toast');
         if (!toast) {
