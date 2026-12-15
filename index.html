@@ -3,7 +3,8 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Gerenciamento de Projetos - Painel de Controle</title>
+    <title>STMGO | Tracker de Interações</title>
+    <link rel="icon" type="image/png" href="/favicon-stmgo.png">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
@@ -14,16 +15,12 @@
 <body>
 <div class="app-container">
 
-    <!-- ===== HEADER ===== -->
-    <header class="app-header">
-        <div class="header-info">
-            <h1>Gerenciamento de Projetos</h1>
-            <p>Acompanhe interações e performance dos projetos</p>
+    <aside class="stmgo-sidebar" aria-label="Menu STMGO">
+        <div class="stmgo-sidebar-brand">
+            <img class="stmgo-brand-logo" src="/logo-stmgo-dark.webp" alt="STMGO" width="1768" height="464">
+            <span class="stmgo-brand-area">Mesa de Projetos</span>
         </div>
-        <div class="header-actions">
-            <button class="btn-export-print" onclick="App.exportPrint()" title="Exportar / Imprimir Relatório">
-                <i data-lucide="printer"></i> Exportar / Imprimir
-            </button>
+        <div class="stmgo-nav-label">Acompanhamento</div>
             <nav class="app-tabs" aria-label="Navegação do Painel">
                 <button class="tab-btn active" data-tab="dashboard" role="tab">
                     <i data-lucide="layout-dashboard" class="tab-icon"></i> Dashboard
@@ -38,6 +35,20 @@
                     <i data-lucide="archive" class="tab-icon"></i> Arquivados
                 </button>
             </nav>
+        <footer class="stmgo-sidebar-footer">STMGO · Tracker de Interações</footer>
+    </aside>
+
+    <!-- ===== HEADER ===== -->
+    <header class="app-header">
+        <div class="header-info">
+            <div class="stmgo-header-context">STMGO <span>/</span> Mesa de Projetos</div>
+            <h1>Tracker de Interações</h1>
+            <p>Gestão e acompanhamento de projetos</p>
+        </div>
+        <div class="header-actions">
+            <button class="btn-export-print" onclick="App.exportPrint()" title="Exportar / Imprimir Relatório">
+                <i data-lucide="printer"></i> Exportar / Imprimir
+            </button>
         </div>
     </header>
 
@@ -82,6 +93,7 @@
 
     <!-- ===== MAIN CONTENT ===== -->
     <main class="app-main">
+        <div id="app-load-status" role="status" data-kind="info">Carregando projetos...</div>
 
         <!-- ========== TAB: DASHBOARD ========== -->
         <section id="tab-dashboard" class="tab-content active">
@@ -151,10 +163,6 @@
                 </table>
             </div>
 
-            <div class="table-tip-banner" style="margin-top:24px; border-radius:var(--radius-lg); border:1px solid var(--color-border);">
-                <span class="tip-icon">💡</span>
-                <span class="tip-text">Dica: Clique no <strong class="letter-badge">R</strong> para confirmar a resposta do cliente</span>
-            </div>
         </section>
 
         <!-- ========== TAB: GRÁFICOS ========== -->
@@ -274,13 +282,15 @@
                         <thead>
                             <tr>
                                 <th rowspan="2">PROJETO</th>
+                                <th rowspan="2">PRIORIDADE / TIPO</th>
                                 <th rowspan="2">RESPONSÁVEL</th>
                                 <th rowspan="2">DATAS</th>
                                 <th rowspan="2">PROGRESSO</th>
                                 <th rowspan="2">STATUS</th>
+                                <th rowspan="2">ETAPA ATUAL</th>
                                 <th rowspan="2">IMPEDIMENTOS</th>
                                 <th colspan="5" class="th-centered-group">SEMANA ATUAL</th>
-                                <th rowspan="2">SEM. ANT.</th>
+                                <th rowspan="2" title="Última contagem semanal registrada; consulte os detalhes para conferir o período.">SEM. ANT.</th>
                                 <th rowspan="2">AÇÕES</th>
                             </tr>
                             <tr class="sub-headers">
@@ -304,13 +314,15 @@
                         <thead>
                             <tr>
                                 <th rowspan="2">PROJETO</th>
+                                <th rowspan="2">PRIORIDADE / TIPO</th>
                                 <th rowspan="2">RESPONSÁVEL</th>
                                 <th rowspan="2">DATAS</th>
                                 <th rowspan="2">PROGRESSO</th>
                                 <th rowspan="2">STATUS</th>
+                                <th rowspan="2">ETAPA ATUAL</th>
                                 <th rowspan="2">IMPEDIMENTOS</th>
                                 <th colspan="5" class="th-centered-group">SEMANA ATUAL</th>
-                                <th rowspan="2">SEM. ANT.</th>
+                                <th rowspan="2" title="Última contagem semanal registrada; consulte os detalhes para conferir o período.">SEM. ANT.</th>
                                 <th rowspan="2">AÇÕES</th>
                             </tr>
                             <tr class="sub-headers">
@@ -322,10 +334,6 @@
                 </div>
             </div>
 
-            <div class="table-tip-banner" style="margin-top:24px; border-radius:var(--radius-lg); border:1px solid var(--color-border);">
-                <span class="tip-icon">💡</span>
-                <span class="tip-text">Dica: Clique no <strong class="letter-badge">R</strong> para confirmar a resposta do cliente. Edite campos inline clicando neles diretamente.</span>
-            </div>
         </section>
 
         <!-- ========== TAB: ARQUIVADOS ========== -->
@@ -370,13 +378,15 @@
                         <thead>
                             <tr>
                                 <th rowspan="2">PROJETO</th>
+                                <th rowspan="2">PRIORIDADE / TIPO</th>
                                 <th rowspan="2">RESPONSÁVEL</th>
                                 <th rowspan="2">DATAS</th>
                                 <th rowspan="2">PROGRESSO</th>
                                 <th rowspan="2">STATUS</th>
+                                <th rowspan="2">ETAPA ATUAL</th>
                                 <th rowspan="2">IMPEDIMENTOS</th>
                                 <th colspan="5" class="th-centered-group">SEMANA ATUAL</th>
-                                <th rowspan="2">SEM. ANT.</th>
+                                <th rowspan="2" title="Última contagem semanal registrada; consulte os detalhes para conferir o período.">SEM. ANT.</th>
                                 <th rowspan="2">AÇÕES</th>
                             </tr>
                             <tr class="sub-headers">
@@ -399,13 +409,15 @@
                         <thead>
                             <tr>
                                 <th rowspan="2">PROJETO</th>
+                                <th rowspan="2">PRIORIDADE / TIPO</th>
                                 <th rowspan="2">RESPONSÁVEL</th>
                                 <th rowspan="2">DATAS</th>
                                 <th rowspan="2">PROGRESSO</th>
                                 <th rowspan="2">STATUS</th>
+                                <th rowspan="2">ETAPA ATUAL</th>
                                 <th rowspan="2">IMPEDIMENTOS</th>
                                 <th colspan="5" class="th-centered-group">SEMANA ATUAL</th>
-                                <th rowspan="2">SEM. ANT.</th>
+                                <th rowspan="2" title="Última contagem semanal registrada; consulte os detalhes para conferir o período.">SEM. ANT.</th>
                                 <th rowspan="2">AÇÕES</th>
                             </tr>
                             <tr class="sub-headers">
@@ -433,17 +445,39 @@
             </button>
         </header>
         <div class="drawer-body">
+            <section class="drawer-section">
+                <h3>CLASSIFICAÇÃO</h3>
+                <div class="cronograma-row">
+                    <div class="input-date-wrapper">
+                        <label for="drawer-project-type">Tipo de projeto</label>
+                        <select id="drawer-project-type">
+                            <option value="" disabled>Não informado / legado</option>
+                            <option value="Normal">Normal</option>
+                            <option value="Rápido">Rápido</option>
+                            <option value="Super Rápido">Super Rápido</option>
+                        </select>
+                    </div>
+                    <div class="input-date-wrapper">
+                        <label for="drawer-project-sector">Classificação</label>
+                        <select id="drawer-project-sector">
+                            <option value="" disabled>Não informado / legado</option>
+                            <option value="Interno">Interno</option>
+                            <option value="Externo">Externo</option>
+                        </select>
+                    </div>
+                </div>
+            </section>
             <!-- Cronograma -->
             <section class="drawer-section">
                 <h3>CRONOGRAMA</h3>
                 <div class="cronograma-row">
                     <div class="input-date-wrapper">
                         <label for="drawer-start-date">Início</label>
-                        <input type="text" id="drawer-start-date" placeholder="DD/MM">
+                        <input type="text" id="drawer-start-date" placeholder="DD/MM/AAAA">
                     </div>
                     <div class="input-date-wrapper">
                         <label for="drawer-end-date">Término</label>
-                        <input type="text" id="drawer-end-date" placeholder="DD/MM">
+                        <input type="text" id="drawer-end-date" placeholder="DD/MM/AAAA ou N/A">
                     </div>
                 </div>
             </section>
@@ -454,7 +488,7 @@
                     <div class="progress-donut-svg-wrapper">
                         <svg class="progress-ring" width="140" height="140">
                             <circle class="progress-ring-bg" stroke="#f1f5f9" stroke-width="10" fill="transparent" r="55" cx="70" cy="70"/>
-                            <circle class="progress-ring-circle" id="drawer-donut-ring" stroke="#1e5adb" stroke-width="10" fill="transparent" r="55" cx="70" cy="70" stroke-linecap="round"/>
+                            <circle class="progress-ring-circle" id="drawer-donut-ring" stroke="#072249" stroke-width="10" fill="transparent" r="55" cx="70" cy="70" stroke-linecap="round"/>
                         </svg>
                         <div class="donut-text-overlay">
                             <span class="donut-percent" id="drawer-completion-percent">0%</span>
@@ -474,17 +508,45 @@
             <section class="drawer-section">
                 <h3>RESUMO DE INTERAÇÕES</h3>
                 <div class="interaction-cards-row">
-                    <div class="interaction-mini-card current-week">
-                        <span class="mini-label">Semana Atual</span>
-                        <span class="mini-value" id="drawer-current-week-value">0/5</span>
-                    </div>
-                    <div class="interaction-mini-card previous-week">
-                        <span class="mini-label">Semana Anterior</span>
-                        <span class="mini-value" id="drawer-previous-week-value">0/5</span>
-                    </div>
+                    <article class="interaction-mini-card current-week" aria-labelledby="drawer-current-week-title">
+                        <div class="week-card-heading">
+                            <h4 id="drawer-current-week-title">Semana atual</h4>
+                            <span class="week-card-state">Em aberto</span>
+                        </div>
+                        <p class="week-card-note">Período confirmado no encerramento da semana.</p>
+                        <div class="week-card-totals" aria-live="polite">
+                            <div><span class="mini-label">Interações realizadas</span><strong class="mini-value" id="drawer-current-week-value">—</strong></div>
+                            <div><span class="mini-label">Respostas recebidas</span><strong class="mini-value" id="drawer-current-week-responses">—</strong></div>
+                        </div>
+                        <p class="weekday-list-title">Clique no dia para marcar ou desmarcar a interação. Confirme respostas na tabela de projetos.</p>
+                        <ul class="weekday-list" id="drawer-weekday-list"></ul>
+                    </article>
+                    <article class="interaction-mini-card previous-week" aria-labelledby="drawer-previous-week-title">
+                        <div class="week-card-heading">
+                            <h4 id="drawer-previous-week-title">Semana anterior</h4>
+                            <span class="week-card-state">Somente consulta</span>
+                        </div>
+                        <p class="week-card-note" id="drawer-previous-week-period"></p>
+                        <div class="week-card-totals" aria-live="polite">
+                            <div><span class="mini-label">Interações realizadas</span><strong class="mini-value" id="drawer-previous-week-value">—</strong></div>
+                            <div><span class="mini-label">Respostas recebidas</span><strong class="mini-value" id="drawer-previous-week-responses">—</strong></div>
+                        </div>
+                        <p class="week-card-note" id="drawer-previous-week-status" role="status"></p>
+                        <ul class="weekday-list" id="drawer-previous-weekday-list"></ul>
+                    </article>
                 </div>
-                <p class="weekday-list-title">Dias com Interação (Semana Atual):</p>
-                <ul class="weekday-list" id="drawer-weekday-list"></ul>
+            </section>
+            <section class="drawer-section" aria-labelledby="drawer-history-title">
+                <h3 id="drawer-history-title">HISTÓRICO SEMANAL</h3>
+                <p class="weekly-history-message" id="drawer-history-status" role="status" aria-live="polite"></p>
+                <p class="weekly-history-message" id="drawer-history-legacy"></p>
+                <div id="drawer-history-table" class="weekly-history-scroll" hidden>
+                    <table class="weekly-history-table" aria-label="Semanas encerradas">
+                        <thead><tr><th>Período</th><th>SEG</th><th>TER</th><th>QUA</th><th>QUI</th><th>SEX</th><th>Total</th><th>Respostas</th></tr></thead>
+                        <tbody id="drawer-history-rows"></tbody>
+                    </table>
+                </div>
+                <button type="button" class="btn-modal btn-cancel" id="btn-history-more" hidden>Carregar semanas anteriores</button>
             </section>
             <!-- Responsável -->
             <section class="drawer-section">
@@ -504,7 +566,7 @@
             <!-- Etapa / Status -->
             <section class="drawer-section">
                 <h3>STATUS / ETAPA ATUAL</h3>
-                <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
+                <div class="drawer-stage-fields">
                     <div class="input-group">
                         <label style="font-size:.75rem;font-weight:600;color:var(--color-text-muted);margin-bottom:6px;display:block;">Status</label>
                         <select id="drawer-status" style="width:100%;font-family:var(--font-main);font-size:.875rem;padding:10px 14px;border:1px solid var(--color-border);border-radius:var(--radius-md);outline:none;">
@@ -515,7 +577,7 @@
                     </div>
                     <div class="input-group">
                         <label style="font-size:.75rem;font-weight:600;color:var(--color-text-muted);margin-bottom:6px;display:block;">Etapa Atual</label>
-                        <input type="text" id="drawer-current-stage" placeholder="Ex: Desenvolvimento" aria-label="Etapa atual">
+                        <textarea id="drawer-current-stage" rows="4" placeholder="Ex: Desenvolvimento" aria-label="Etapa atual"></textarea>
                     </div>
                 </div>
             </section>
@@ -523,7 +585,7 @@
             <section class="drawer-section">
                 <h3>IMPEDIMENTOS</h3>
                 <div class="input-group">
-                    <textarea id="drawer-impediments" rows="3" placeholder="Descreva os bloqueios ou impedimentos do projeto" aria-label="Impedimentos"></textarea>
+                    <textarea id="drawer-impediments" rows="4" placeholder="Descreva os bloqueios ou impedimentos do projeto" aria-label="Impedimentos"></textarea>
                 </div>
             </section>
             <!-- SharePoint -->
@@ -574,11 +636,11 @@
             <div class="form-row col-2">
                 <div class="form-field">
                     <label for="form-start-date">Data de Início <span class="required">*</span></label>
-                    <input type="text" id="form-start-date" placeholder="DD/MM" required>
+                    <input type="text" id="form-start-date" placeholder="DD/MM/AAAA" required>
                 </div>
                 <div class="form-field">
-                    <label for="form-end-date">Data de Término <span class="required">*</span></label>
-                    <input type="text" id="form-end-date" placeholder="DD/MM/AAAA" required>
+                    <label for="form-end-date">Data de Término (opcional)</label>
+                    <input type="text" id="form-end-date" placeholder="DD/MM/AAAA ou N/A">
                 </div>
             </div>
 
@@ -633,7 +695,29 @@
         </form>
     </div>
 
+    <dialog id="week-close-dialog" class="week-close-dialog" aria-labelledby="week-close-title" aria-describedby="week-close-description">
+        <div class="modal-header"><h2 id="week-close-title">Encerrar semana de interações</h2></div>
+        <form id="week-close-form" class="modal-form">
+            <p id="week-close-description">Selecione a segunda-feira correspondente às marcações atuais. As interações e respostas de todos os projetos ativos, inclusive restaurados, serão registradas no histórico antes de zerar as marcações.</p>
+            <p id="week-close-count"></p>
+            <div class="form-field full-width">
+                <label for="week-close-start">Início da semana (segunda-feira)</label>
+                <input type="date" id="week-close-start" required>
+            </div>
+            <p id="week-close-period" aria-live="polite"></p>
+            <p id="week-close-warning" role="status"></p>
+            <label class="week-close-ack"><input type="checkbox" id="week-close-confirm" required> Confirmo que as marcações atuais correspondem ao período selecionado.</label>
+            <p id="week-close-status" role="status" aria-live="polite"></p>
+            <div class="form-actions">
+                <button type="button" id="week-close-cancel" class="btn-modal btn-cancel">Cancelar</button>
+                <button type="submit" id="week-close-submit" class="btn-modal btn-submit" disabled>Encerrar semana</button>
+            </div>
+        </form>
+    </dialog>
+
 </div><!-- /.app-container -->
+
+<article id="project-print-report" aria-label="Relatório individual de projeto"></article>
 
 <script type="module" src="/src/main.js"></script>
 </body>
