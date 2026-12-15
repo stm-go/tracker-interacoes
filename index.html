@@ -3,7 +3,8 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Gerenciamento de Projetos - Painel de Controle</title>
+    <title>STMGO | Tracker de Interações</title>
+    <link rel="icon" type="image/png" href="/favicon-stmgo.png">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
@@ -14,16 +15,12 @@
 <body>
 <div class="app-container">
 
-    <!-- ===== HEADER ===== -->
-    <header class="app-header">
-        <div class="header-info">
-            <h1>Gerenciamento de Projetos</h1>
-            <p>Acompanhe interações e performance dos projetos</p>
+    <aside class="stmgo-sidebar" aria-label="Menu STMGO">
+        <div class="stmgo-sidebar-brand">
+            <img class="stmgo-brand-logo" src="/logo-stmgo-dark.webp" alt="STMGO" width="1768" height="464">
+            <span class="stmgo-brand-area">Mesa de Projetos</span>
         </div>
-        <div class="header-actions">
-            <button class="btn-export-print" onclick="App.exportPrint()" title="Exportar / Imprimir Relatório">
-                <i data-lucide="printer"></i> Exportar / Imprimir
-            </button>
+        <div class="stmgo-nav-label">Acompanhamento</div>
             <nav class="app-tabs" aria-label="Navegação do Painel">
                 <button class="tab-btn active" data-tab="dashboard" role="tab">
                     <i data-lucide="layout-dashboard" class="tab-icon"></i> Dashboard
@@ -38,6 +35,20 @@
                     <i data-lucide="archive" class="tab-icon"></i> Arquivados
                 </button>
             </nav>
+        <footer class="stmgo-sidebar-footer">STMGO · Tracker de Interações</footer>
+    </aside>
+
+    <!-- ===== HEADER ===== -->
+    <header class="app-header">
+        <div class="header-info">
+            <div class="stmgo-header-context">STMGO <span>/</span> Mesa de Projetos</div>
+            <h1>Tracker de Interações</h1>
+            <p>Gestão e acompanhamento de projetos</p>
+        </div>
+        <div class="header-actions">
+            <button class="btn-export-print" onclick="App.exportPrint()" title="Exportar / Imprimir Relatório">
+                <i data-lucide="printer"></i> Exportar / Imprimir
+            </button>
         </div>
     </header>
 
@@ -152,10 +163,6 @@
                 </table>
             </div>
 
-            <div class="table-tip-banner" style="margin-top:24px; border-radius:var(--radius-lg); border:1px solid var(--color-border);">
-                <span class="tip-icon">💡</span>
-                <span class="tip-text">Dica: Clique no <strong class="letter-badge">R</strong> para confirmar a resposta do cliente</span>
-            </div>
         </section>
 
         <!-- ========== TAB: GRÁFICOS ========== -->
@@ -327,10 +334,6 @@
                 </div>
             </div>
 
-            <div class="table-tip-banner" style="margin-top:24px; border-radius:var(--radius-lg); border:1px solid var(--color-border);">
-                <span class="tip-icon">💡</span>
-                <span class="tip-text">Dica: Clique no <strong class="letter-badge">R</strong> para confirmar a resposta do cliente. Edite campos inline clicando neles diretamente.</span>
-            </div>
         </section>
 
         <!-- ========== TAB: ARQUIVADOS ========== -->
@@ -485,7 +488,7 @@
                     <div class="progress-donut-svg-wrapper">
                         <svg class="progress-ring" width="140" height="140">
                             <circle class="progress-ring-bg" stroke="#f1f5f9" stroke-width="10" fill="transparent" r="55" cx="70" cy="70"/>
-                            <circle class="progress-ring-circle" id="drawer-donut-ring" stroke="#1e5adb" stroke-width="10" fill="transparent" r="55" cx="70" cy="70" stroke-linecap="round"/>
+                            <circle class="progress-ring-circle" id="drawer-donut-ring" stroke="#072249" stroke-width="10" fill="transparent" r="55" cx="70" cy="70" stroke-linecap="round"/>
                         </svg>
                         <div class="donut-text-overlay">
                             <span class="donut-percent" id="drawer-completion-percent">0%</span>

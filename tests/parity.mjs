@@ -18,7 +18,7 @@ async function exercise(root, entry, m04 = false) {
   const html=fs.readFileSync(path.join(root,'index.html'),'utf8');
   for (const [,id] of html.matchAll(/\bid="([^"]+)"/g)) nodes.set(id,node(id));
   const document={hidden:false,createElement:()=>node(),getElementById:id=>nodes.get(id)??null,querySelectorAll:()=>[],addEventListener(){},body:{appendChild(n){nodes.set(n.id,n);}}};
-  const ctx=vm.createContext({document,console,structuredClone,URLSearchParams,confirm:()=>true,crypto:{randomUUID:()=>`test-${++nextId}`},setTimeout(){},setInterval(){},lucide:{createIcons(){}},Chart:class{constructor(el,config){charts.set(el.id,JSON.parse(JSON.stringify(config.data)));}destroy(){}},fetch:async(url,opts)=>{
+  const ctx=vm.createContext({document,console,structuredClone,URLSearchParams,confirm:()=>true,crypto:{randomUUID:()=>`test-${++nextId}`},setTimeout(){},setInterval(){},lucide:{createIcons(){}},Chart:class{constructor(el,config){charts.set(el.id,JSON.parse(JSON.stringify(config.data,(key,value)=>key==='backgroundColor'||key==='borderRadius'?undefined:value)));}destroy(){}},fetch:async(url,opts)=>{
     const method=opts.method, data=opts.body?JSON.parse(opts.body):undefined;
     if (url.startsWith('/api/projects/history?')) {
       assert.ok(m04);assert.equal(method,'GET');historyReads.push(url);
